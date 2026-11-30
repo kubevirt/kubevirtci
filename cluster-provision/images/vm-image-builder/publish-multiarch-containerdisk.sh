@@ -74,7 +74,7 @@ get_full_image_name() {
     local image_name="${3:?}"
     local tag="${4:?}"
 
-    echo "${registry_org}/${registry}/${image_name}:${tag}"
+    echo "${registry}/${registry_org}/${image_name}:${tag}"
 }
 
 build_image() {
