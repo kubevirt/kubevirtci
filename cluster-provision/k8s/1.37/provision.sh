@@ -33,36 +33,35 @@ source $KUBEVIRTCI_SHARED_DIR/shared_vars.sh
 
 curl()( { set +x; } 2>/dev/null; command curl --fail-with-body --retry 2 -L "$@" )
 
-# Install modules of the initrd kernel.
-KERNEL_RELEASE="$(uname -r)"
-dnf install -y "kernel-modules-${KERNEL_RELEASE}" "kernel-devel-${KERNEL_RELEASE}" "kernel-modules-extra-${KERNEL_RELEASE}"
-
 # Resize root partition
 dnf install -y cloud-utils-growpart
 
-case "${ARCH}" in
-    s390x) ROOT_PART_NUM='1';;
-    *)     ROOT_PART_NUM='3';;
-esac
-if growpart /dev/vda "${ROOT_PART_NUM}"; then
-    DEVICE="/dev/vda${ROOT_PART_NUM}"
-    MOUNTPOINT=$(findmnt -n -o TARGET "$DEVICE")
-    FSTYPE=$(lsblk -no FSTYPE "$DEVICE")
+ROOT_PARTITION="$(sed -e 's|^.*\<root=\([^ \t]\+\)\>.*$|\1|' /proc/cmdline)"
+ROOT_DISK="${ROOT_PARTITION%%[0-9]}"
+ROOT_PART_NUM="${ROOT_PARTITION#${ROOT_DISK}}"
+
+if growpart "${ROOT_DISK}" "${ROOT_PART_NUM}"; then
+    MOUNTPOINT=$(findmnt -n -o TARGET "${ROOT_PARTITION}")
+    FSTYPE=$(lsblk -no FSTYPE "${ROOT_PARTITION}")
     case "${FSTYPE}" in
         ext[234])
-            echo "Resizing ext2/3/4 filesystem on $DEVICE..."
-            resize2fs "$DEVICE"
+            echo "[INFO] Resizing ext2/3/4 filesystem on ${ROOT_PARTITION}..."
+            resize2fs "${ROOT_PARTITION}"
         ;;
         xfs)
-            echo "Resizing XFS filesystem on $DEVICE..."
-            xfs_growfs "$MOUNTPOINT"
+            echo "[INFO] Resizing XFS filesystem on ${ROOT_PARTITION}..."
+            xfs_growfs "${MOUNTPOINT}"
         ;;
         *)
-            echo "[ERROR] Unsupported filesystem type: $FSTYPE" >&2
+            echo "[ERROR] Unsupported filesystem type: ${FSTYPE}" >&2
             exit 1
         ;;
     esac
 fi
+
+# Install modules of the initrd kernel.
+KERNEL_RELEASE="$(uname -r)"
+dnf install -y kernel-modules-"${KERNEL_RELEASE}" kernel-devel-"${KERNEL_RELEASE}" kernel-modules-extra-"${KERNEL_RELEASE}"
 
 dnf install -y patch pciutils
 
