@@ -58,6 +58,25 @@ function calc_next_disk {
   fi
 }
 
+# Detect the root partition of the VM image
+function detect_root_partition {
+  local root_partition
+
+  root_partition=$(
+    LIBGUESTFS_BACKEND='direct' LIBGUESTFS_BACKEND_SETTINGS='force_kvm' \
+    virt-inspector --add='box.qcow2' \
+      | virt-inspector --xpath='/operatingsystems/operatingsystem/root/text()' \
+      | sed -e 's|/dev/sd|/dev/vd|'
+  )
+
+  if [[ -z "${root_partition}" ]]; then
+    echo "[ERROR] Failed to detect the root partition of the VM image" >&2
+    return 1
+  fi
+
+  echo "${root_partition}"
+}
+
 NODE_NUM=${NODE_NUM-1}
 n="$(printf "%02d" $(( 10#${NODE_NUM} )))"
 
@@ -196,6 +215,8 @@ if [ "$n" = "01" ] ; then
   done
 fi
 
+root_partition="$(detect_root_partition)"
+
 numa_arg=""
 sriov_pxb_numa_arg=""
 secondary_nic_pxb_args=""
@@ -234,7 +255,7 @@ if [ "${host_arch}" == "s390x" ]; then
     -device virtio-rng \
     -initrd /initrd.img \
     -kernel /vmlinuz \
-    -append \"$(cat /kernel.s390x.args) $(cat /additional.kernel.args) ${KERNEL_ARGS}\" \
+    -append \"root=${root_partition} $(cat /kernel."${host_arch}".args) $(cat /additional.kernel.args) ${KERNEL_ARGS}\" \
     -vnc :${n} \
     -cpu host \
     -m ${MEMORY} \
@@ -260,7 +281,7 @@ else
     -device virtio-rng-pci,bus=pcie.0 \
     -initrd /initrd.img \
     -kernel /vmlinuz \
-    -append \"$(cat /kernel.args) $(cat /additional.kernel.args) ${KERNEL_ARGS}\" \
+    -append \"root=${root_partition} $(cat /kernel."${host_arch}".args) $(cat /additional.kernel.args) ${KERNEL_ARGS}\" \
     -vnc :${n} \
     -cpu host,migratable=no,+invtsc \
     -m ${MEMORY} \

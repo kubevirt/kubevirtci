@@ -18,43 +18,44 @@ source $KUBEVIRTCI_SHARED_DIR/shared_vars.sh
 
 if grep -q "CentOS Stream 9" /etc/os-release; then
   release="centos9"
-  case "${ARCH}" in
-    s390x) ROOT_PARTITION="2";;
-    *)     ROOT_PARTITION="4";;
-  esac
 elif grep -q "CentOS Stream 10" /etc/os-release; then
   release="centos10"
-  case "${ARCH}" in
-    s390x) ROOT_PARTITION="1";;
-    *)     ROOT_PARTITION="3";;
-  esac
 else
-  echo "ERROR: Could not recognize guest OS"
+  echo "[ERROR] Could not recognize guest OS" >&2
   exit 1
-fi
-
-# Install modules of the initrd kernel
-dnf install -y "kernel-modules-$(uname -r)"
-if [ "$release" == "centos10" ]; then
-  dnf install -y "kernel-modules-extra-$(uname -r)"
 fi
 
 # Resize root partition
 dnf install -y cloud-utils-growpart
-if growpart /dev/vda $ROOT_PARTITION; then
-    DEVICE="/dev/vda$ROOT_PARTITION"
-    MOUNTPOINT=$(findmnt -n -o TARGET "$DEVICE")
-    FSTYPE=$(lsblk -no FSTYPE "$DEVICE")
-    if [[ "$FSTYPE" == ext2 || "$FSTYPE" == ext3 || "$FSTYPE" == ext4 ]]; then
-        echo "Resizing ext2/3/4 filesystem on $DEVICE..."
-        resize2fs "$DEVICE"
-    elif [[ "$FSTYPE" == xfs ]]; then
-        echo "Resizing XFS filesystem on $DEVICE..."
-        xfs_growfs "$MOUNTPOINT"
-    else
-        echo "Unsupported filesystem type: $FSTYPE"
-        exit 1
-    fi
+
+ROOT_PARTITION="$(sed -e 's|^.*\<root=\([^ \t]\+\)\>.*$|\1|' /proc/cmdline)"
+ROOT_DISK="${ROOT_PARTITION%%[0-9]}"
+ROOT_PART_NUM="${ROOT_PARTITION#${ROOT_DISK}}"
+
+if growpart "${ROOT_DISK}" "${ROOT_PART_NUM}"; then
+    MOUNTPOINT=$(findmnt -n -o TARGET "${ROOT_PARTITION}")
+    FSTYPE=$(lsblk -no FSTYPE "${ROOT_PARTITION}")
+    case "${FSTYPE}" in
+        ext[234])
+            echo "[INFO] Resizing ext2/3/4 filesystem on ${ROOT_PARTITION}..."
+            resize2fs "${ROOT_PARTITION}"
+        ;;
+        xfs)
+            echo "[INFO] Resizing XFS filesystem on ${ROOT_PARTITION}..."
+            xfs_growfs "${MOUNTPOINT}"
+        ;;
+        *)
+            echo "[ERROR] Unsupported filesystem type: ${FSTYPE}" >&2
+            exit 1
+        ;;
+    esac
+fi
+
+# Install modules of the initrd kernel.
+KERNEL_RELEASE="$(uname -r)"
+dnf install -y kernel-modules-"${KERNEL_RELEASE}" kernel-devel-"${KERNEL_RELEASE}"
+if [ "$release" == "centos10" ]; then
+  dnf install -y kernel-modules-extra-"${KERNEL_RELEASE}"
 fi
 
 dnf install -y patch pciutils

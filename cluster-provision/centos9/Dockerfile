@@ -38,9 +38,7 @@ ARG BUILDARCH
 
 WORKDIR /
 
-COPY vagrant.key /vagrant.key
-
-RUN chmod 700 vagrant.key
+COPY --chmod=600 vagrant.key /vagrant.key
 
 ENV DOCKERIZE_VERSION=v0.8.0
 
