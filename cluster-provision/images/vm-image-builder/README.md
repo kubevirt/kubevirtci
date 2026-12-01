@@ -122,13 +122,13 @@ The script primarily performs the following tasks:
         -b  Only build the image and exit. Do not publish the built image.
 
 # build and push multi-arch example image
-./ publish-multiarch-containerdisk.sh example myregistry registry_org
+./publish-multiarch-containerdisk.sh example quay.io myregistry
 
 # The script will do following things:
 # 1. Build the Arm64,AMD64 and s390x example image.
 # 2. Generate a tag based on the current time.
-# 3. Push the registry_org/myregistry/example:tag-arm64,registry_org/myregistry/example:tag-amd64 and registry_org/myregistry/example:tag-s390x
-# 4. Generate a multi-arch manifest for the image, registry_org/myregistry/example:tag.
+# 3. Push the quay.io/myregistry/example:tag-arm64,quay.io/myregistry/example:tag-amd64 and quay.io/myregistry/example:tag-s390x
+# 4. Generate a multi-arch manifest for the image, quay.io/myregistry/example:tag.
 ```
 
 To use your own tag for the image, you need to set the environment variable `KUBEVIRTCI_TAG`.
@@ -138,18 +138,28 @@ export KUBEVIRTCI_TAG=mytag
 
 ## End-to-end: updating fedora-with-test-tooling in KubeVirt
 
-The `fedora-with-test-tooling` container disk is used by KubeVirt e2e tests. Unlike
-the alpine image and the k8s provider images, it has no automated CI job for
-publishing. The full update cycle is manual and spans two repositories.
+The `fedora-with-test-tooling` container disk is used by KubeVirt e2e tests.
+Changing the Fedora version (or any other part of the recipe) is still done by
+a manual PR to this repository. Publishing the disk and updating the downstream
+digest pins are automated by Prow jobs defined in `kubevirt/project-infra`:
+
+- `check-provision-fedora-with-test-tooling` (presubmit) builds the image for the
+  host architecture when files under `fedora-with-test-tooling/` change.
+- `publish-fedora-with-test-tooling` (postsubmit on `main`) builds all three
+  architectures, pushes a multi-arch image tagged
+  `v<YYYYMMDD>-<short-sha>` to `quay.io/kubevirtci/fedora-with-test-tooling`,
+  and opens a PR against `kubevirt/kubevirt` that updates the three `pull()`
+  digests in `MODULE.bazel`.
 
 ### 1. Make changes (kubevirtci)
 
 Edit the files under `fedora-with-test-tooling/` (e.g. `cloud-config` to add
 packages or configuration).
 
-### 2. Build locally (kubevirtci)
+### 2. Build locally (optional)
 
-Build the image for your host architecture to verify the changes:
+Build the image for your host architecture to verify the changes before opening
+the PR:
 
 ```bash
 cd cluster-provision/images/vm-image-builder
@@ -162,84 +172,89 @@ container image.
 
 Prerequisites: see the [Prerequisites](#prerequisites) section above.
 
-### 3. Publish to quay.io (kubevirtci)
+### 3. Merge the recipe change
 
-Build and push for all architectures (amd64, arm64, s390x):
+Once the PR is merged to `main`, the `publish-fedora-with-test-tooling`
+postsubmit runs automatically. It:
+
+```bash
+cd cluster-provision/images/vm-image-builder
+KUBEVIRTCI_TAG="v$(date +%Y%m%d)-$(git rev-parse --short=7 HEAD)" \
+  CONSOLE=false ./publish-multiarch-containerdisk.sh \
+  fedora-with-test-tooling quay.io kubevirtci
+```
+
+and then calls
+`project-infra/hack/bump-fedora-with-test-tooling-digests.sh` inside
+`git-pr.sh` to update kubevirt's `MODULE.bazel` digests from the published
+manifest:
+
+```python
+pull(
+    name = "fedora_with_test_tooling",
+    digest = "sha256:<new-amd64-digest>",
+    registry = "quay.io",
+    repository = "kubevirtci/fedora-with-test-tooling",
+)
+
+pull(
+    name = "fedora_with_test_tooling_aarch64",
+    digest = "sha256:<new-arm64-digest>",
+    registry = "quay.io",
+    repository = "kubevirtci/fedora-with-test-tooling",
+)
+
+pull(
+    name = "fedora_with_test_tooling_s390x",
+    digest = "sha256:<new-s390x-digest>",
+    registry = "quay.io",
+    repository = "kubevirtci/fedora-with-test-tooling",
+)
+```
+
+The resulting kubevirt PR uses the `bump-fedora-with-test-tooling` branch and
+is labelled `skip-review`; re-runs update the same PR unless it already has
+`lgtm`, `approved` or `do-not-merge/hold`.
+
+### 4. Verify
+
+In the kubevirt repo, run the e2e tests that use
+`fedora-with-test-tooling-container-disk` to confirm the updated image works
+correctly before merging the generated PR.
+
+### Manual fallback
+
+If the postsubmit cannot run, the same steps can be performed by hand. You
+need write access to the `kubevirtci` organization on quay.io:
 
 ```bash
 cd cluster-provision/images/vm-image-builder
 ./publish-multiarch-containerdisk.sh fedora-with-test-tooling quay.io kubevirtci
-```
 
-This pushes per-arch images and a multi-arch manifest to
-`quay.io/kubevirtci/fedora-with-test-tooling:<tag>`.
-
-You need write access to the `kubevirtci` organization on quay.io.
-
-### 4. Get the new image digests
-
-After publishing, retrieve the per-arch digests:
-
-```bash
 skopeo inspect --raw docker://quay.io/kubevirtci/fedora-with-test-tooling:<tag> | \
-  jq '.manifests[] | {platform: .platform, digest: .digest}'
+  jq -r '.manifests[] | {platform: .platform, digest: .digest}'
 ```
 
-### 5. Update the digest in kubevirt (kubevirt repo)
-
-In the `kubevirt/kubevirt` repository, update the `oci_pull` entries in the
-`WORKSPACE` file with the new digests:
-
-```python
-oci_pull(
-    name = "fedora_with_test_tooling",
-    digest = "sha256:<new-amd64-digest>",
-    image = "quay.io/kubevirtci/fedora-with-test-tooling",
-)
-
-oci_pull(
-    name = "fedora_with_test_tooling_aarch64",
-    digest = "sha256:<new-arm64-digest>",
-    image = "quay.io/kubevirtci/fedora-with-test-tooling",
-)
-
-oci_pull(
-    name = "fedora_with_test_tooling_s390x",
-    digest = "sha256:<new-s390x-digest>",
-    image = "quay.io/kubevirtci/fedora-with-test-tooling",
-)
-```
-
-### 6. Verify
-
-In the kubevirt repo, run the e2e tests that use
-`fedora-with-test-tooling-container-disk` to confirm the updated image works
-correctly.
+Then update the three `digest` values in kubevirt's `MODULE.bazel` as shown
+above.
 
 ### Summary of the image flow
 
 ```
 kubevirtci                                         kubevirt
 ────────                                           ───────
-fedora-with-test-tooling/cloud-config
+fedora-with-test-tooling/ (manual PR)
         │
         ▼
-create-containerdisk.sh
-  ├─ downloads base Fedora cloud image
-  ├─ boots VM with cloud-init (virt-install)
-  ├─ virt-sysprep + compress
-  └─ wraps qcow2 in FROM scratch container
+publish-fedora-with-test-tooling (postsubmit)
+  ├─ create-containerdisk.sh per arch
+  ├─ push per-arch images
+  └─ push multi-arch manifest
         │
-        ▼
-publish-multiarch-containerdisk.sh
-  ├─ builds amd64, arm64, s390x
-  ├─ pushes per-arch images
-  └─ pushes multi-arch manifest
-        │
-        └──► quay.io/kubevirtci/fedora-with-test-tooling:<tag>
+        └──► quay.io/kubevirtci/fedora-with-test-tooling:v<date>-<sha>
                                                         │
                                                         ▼
-                                              WORKSPACE (oci_pull by digest)
+                                       MODULE.bazel (pull() by digest)
                                                         │
                                                         ▼
                                               containerimages/BUILD.bazel
