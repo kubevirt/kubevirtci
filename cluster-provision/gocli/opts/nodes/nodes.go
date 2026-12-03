@@ -17,7 +17,10 @@ const (
 	kubevirtProviderEnv = "KUBEVIRT_PROVIDER"
 )
 
-var versionRegex = regexp.MustCompile(`.*([0-9]+\.[0-9]+)`)
+var (
+	versionRegex = regexp.MustCompile(`.*([0-9]+\.[0-9]+)`)
+	v138beta     *semver.Version
+)
 
 type nodesProvisioner struct {
 	k8sVersion            string
@@ -27,6 +30,10 @@ type nodesProvisioner struct {
 	extraNICsConfig       extranics.Config
 	topologyManagerPolicy string
 	reservedSystemCPUs    string
+}
+
+func init() {
+	v138beta, _ = semver.NewVersion("v1.38.0-beta.0")
 }
 
 func NewNodesProvisioner(k8sVersion string, sc libssh.Client, singleStack bool, extraNICsConfig extranics.Config, topologyManagerPolicy, reservedSystemCPUs string) *nodesProvisioner {
@@ -116,5 +123,11 @@ func (n *nodesProvisioner) Exec() error {
 }
 
 func (n *nodesProvisioner) featureGatesFlag() string {
-	return "--feature-gates=NodeSwap=true"
+	// NodeSwap FG has been removed in k8s-v1.38.0-beta.0
+	// - https://github.com/kubernetes/kubernetes/pull/143587
+	if n.version.LessThan(v138beta) {
+		return "--feature-gates=NodeSwap=true"
+	} else {
+		return ""
+	}
 }
