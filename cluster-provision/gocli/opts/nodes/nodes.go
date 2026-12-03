@@ -5,6 +5,7 @@ import (
 	"os"
 	"regexp"
 	"runtime"
+	"strings"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/sirupsen/logrus"
@@ -116,5 +117,25 @@ func (n *nodesProvisioner) Exec() error {
 }
 
 func (n *nodesProvisioner) featureGatesFlag() string {
-	return "--feature-gates=NodeSwap=true"
+	featureGates := make(map[string]bool)
+
+	// NodeSwap FG has been removed in k8s-v1.38.0-beta.0
+	// - https://github.com/kubernetes/kubernetes/pull/143587
+	v138beta, _ := semver.NewVersion("v1.38.0-beta.0")
+
+	if (n.version.LessThan(v138beta)) {
+		featureGates["NodeSwap"] = true
+	}
+
+	if len(featureGates) == 0 {
+		return ""
+	}
+
+	// Convert FG map to "key=value" array
+	flags := make([]string, 0, len(featureGates))
+	for k, v := range featureGates {
+		flags = append(flags, fmt.Sprintf("%s=%t", k, v))
+	}
+
+	return "--feature-gates=" + strings.Join(flags, ",")
 }
