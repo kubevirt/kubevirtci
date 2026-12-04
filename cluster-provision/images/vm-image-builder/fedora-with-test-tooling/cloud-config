@@ -106,4 +106,7 @@ runcmd:
       sudo dracut -f --regenerate-all
       sudo zipl
     fi
+  # Discard freed blocks so the qcow2 stays sparse. Replaces
+  # virt-sparsify zeroing, which fails on the btrfs root of Fedora 45+.
+  - sudo fstrim -av
   - sudo shutdown
