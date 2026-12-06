@@ -201,7 +201,7 @@ function check_module_status() {
 function unload_module() {
     local node_name=$1
     local unload_pci_cmd="if test -d /sys/module/fake_pci; then sudo rmmod fake-pci || exit 1; else echo fake-pci-module-not-loaded; fi"
-    local unload_provider_cmd="if test -d /sys/module/fake_nvidia_provider; then sudo rmmod fake-nvidia-provider || exit 1; fi"
+    local unload_provider_cmd="if ! test -d /sys/module/fake_pci_sriov && test -d /sys/module/fake_nvidia_provider; then sudo rmmod fake-nvidia-provider || exit 1; fi"
 
     echo "===== Unloading kernel module from $node_name ====="
     ssh_to_node "$node_name" "$unload_pci_cmd" || return
