@@ -17,8 +17,9 @@ load_module() {
 }
 
 unload_module() {
-    # Keep the provider while the PCI backend is active.
+    # Either backend may still need the shared provider.
     if ! test -d /sys/module/fake_pci &&
+       ! test -d /sys/module/fake_pci_sriov &&
        test -d /sys/module/fake_nvidia_provider; then
         sudo rmmod fake-nvidia-provider
     fi

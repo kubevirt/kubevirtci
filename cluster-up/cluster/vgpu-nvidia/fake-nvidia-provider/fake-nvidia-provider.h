@@ -12,4 +12,8 @@ int fake_vgpu_mdev_pci_probe(struct pci_dev *pdev,
 			     const struct pci_device_id *id);
 void fake_vgpu_mdev_pci_remove(struct pci_dev *pdev);
 
+int fake_vgpu_sriov_probe(struct pci_dev *pdev,
+			  const struct pci_device_id *id);
+void fake_vgpu_sriov_remove(struct pci_dev *pdev);
+
 #endif
