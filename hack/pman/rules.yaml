@@ -8,6 +8,7 @@ all:
   - cluster-up
   - cluster-up/cluster
   - cluster-up/cluster/vgpu-mdev/*
+  - cluster-up/cluster/vgpu-nvidia/*
   - cluster-up/hack
   - hack
   - publish.sh
