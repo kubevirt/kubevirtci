@@ -23,9 +23,9 @@ quay.io/kubevirt/cdi-importer:v1.67.0
 quay.io/kubevirt/cdi-operator:v1.67.0
 quay.io/kubevirt/cdi-uploadproxy:v1.67.0
 quay.io/kubevirt/cdi-uploadserver:v1.67.0
-quay.io/kubevirt/cluster-network-addons-operator:v0.104.0-rc-1
+quay.io/kubevirt/cluster-network-addons-operator:v0.104.0-rc-3
 quay.io/kubevirt/cni-default-plugins@sha256:976a24392c2a096c38c2663d234b2d3131f5c24558889196d30b9ac1b6716788
-quay.io/kubevirt/kubemacpool@sha256:5f806ab6dccc023363c258c94355fd5dba1eeb0d11e17624a14d767b0d950d7b
+quay.io/kubevirt/kubemacpool@sha256:01b025a382e2beae4416c5d769c39693970beb9993ce7327b57a1714ac735b8e
 quay.io/kubevirt/macvtap-cni@sha256:aee6d9beb458fa76b0eab34335e2b528ad9eaff74b87be2fd62658ba77cbfa87
 quay.io/kubevirtci/rook-ceph:v1.19.10
 quay.io/prometheus-operator/prometheus-operator:v0.92.0
