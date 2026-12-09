@@ -447,7 +447,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    networkaddonsoperator.network.kubevirt.io/version: 0.104.0-rc-1
+    networkaddonsoperator.network.kubevirt.io/version: 0.104.0-rc-3
   labels:
     prometheus.cnao.io: "true"
   name: cluster-network-addons-operator
@@ -483,17 +483,17 @@ spec:
         - name: OVS_CNI_IMAGE
           value: ghcr.io/k8snetworkplumbingwg/ovs-cni-plugin@sha256:e59f7ed19d305e0d99db5eb58be52b49394164f3eea0c6db66e6083df5b7d8f2
         - name: KUBEMACPOOL_IMAGE
-          value: quay.io/kubevirt/kubemacpool@sha256:5f806ab6dccc023363c258c94355fd5dba1eeb0d11e17624a14d767b0d950d7b
+          value: quay.io/kubevirt/kubemacpool@sha256:01b025a382e2beae4416c5d769c39693970beb9993ce7327b57a1714ac735b8e
         - name: MACVTAP_CNI_IMAGE
           value: quay.io/kubevirt/macvtap-cni@sha256:aee6d9beb458fa76b0eab34335e2b528ad9eaff74b87be2fd62658ba77cbfa87
         - name: KUBEVIRT_IPAM_CONTROLLER_IMAGE
           value: ghcr.io/kubevirt/ipam-controller@sha256:1f0213ac44b517ec74600934b0b57f57f244d099e679580694675bf98592d704
         - name: OPERATOR_IMAGE
-          value: quay.io/kubevirt/cluster-network-addons-operator:v0.104.0-rc-1
+          value: quay.io/kubevirt/cluster-network-addons-operator:v0.104.0-rc-3
         - name: OPERATOR_NAME
           value: cluster-network-addons-operator
         - name: OPERATOR_VERSION
-          value: 0.104.0-rc-1
+          value: 0.104.0-rc-3
         - name: OPERATOR_NAMESPACE
           valueFrom:
             fieldRef:
@@ -515,7 +515,7 @@ spec:
           value: https://kubevirt.io/monitoring/runbooks/%s
         - name: CNAO_LOG_LEVEL
           value: "0"
-        image: quay.io/kubevirt/cluster-network-addons-operator:v0.104.0-rc-1
+        image: quay.io/kubevirt/cluster-network-addons-operator:v0.104.0-rc-3
         imagePullPolicy: Always
         livenessProbe:
           httpGet:
