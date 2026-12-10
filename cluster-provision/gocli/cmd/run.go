@@ -504,7 +504,9 @@ func run(cmd *cobra.Command, args []string) (retErr error) {
 
 	defer func() {
 		stop <- retErr
-		<-done
+		if err := <-done; err != nil {
+			logrus.WithError(err).Warning("cluster cleanup failed")
+		}
 	}()
 
 	go func() {
@@ -1189,7 +1191,7 @@ func logContainerDiagnostics(cli *client.Client, prefix string, nodeName string,
 		`echo "--- qemu process ---" && (ps aux 2>/dev/null | grep qemu-system | grep -v grep || echo "QEMU NOT RUNNING") && ` +
 		`echo "--- oom kills ---" && (dmesg 2>/dev/null | grep -i -E 'oom|killed|out.of.memory' | tail -5 || true)`
 	cmd := fmt.Sprintf(diagCmd, nodeName, phase)
-	docker.Exec(cli, nodeContainer(prefix, nodeName), []string{"/bin/bash", "-c", cmd}, os.Stderr)
+	_, _ = docker.Exec(cli, nodeContainer(prefix, nodeName), []string{"/bin/bash", "-c", cmd}, os.Stderr)
 }
 
 func nodeNameFromIndex(x int) string {
