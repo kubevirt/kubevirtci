@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -72,11 +73,9 @@ func ImagePull(cli *client.Client, ctx context.Context, ref string, options imag
 	}
 
 	for _, img := range images {
-		for _, tag := range append(img.RepoTags, img.RepoDigests...) {
-			if tag == ref {
-				logrus.Infof("Using local image %s", ref)
-				return nil
-			}
+		if slices.Contains(append(img.RepoTags, img.RepoDigests...), ref) {
+			logrus.Infof("Using local image %s", ref)
+			return nil
 		}
 	}
 	logrus.Infof("Using remote image %s", ref)
@@ -287,10 +286,7 @@ func PrintProgress(progressReader io.ReadCloser, writer *os.File) error {
 			if err := checkForError(line); err != nil {
 				return err
 			}
-			clearLength := w - len(line)
-			if clearLength < 0 {
-				clearLength = 0
-			}
+			clearLength := max(w-len(line), 0)
 			fmt.Print("\r" + line + strings.Repeat(" ", clearLength))
 		}
 	} else {
