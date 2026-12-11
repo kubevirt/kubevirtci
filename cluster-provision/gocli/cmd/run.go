@@ -848,9 +848,7 @@ func run(cmd *cobra.Command, args []string) (retErr error) {
 		hostConfig := &container.HostConfig{
 			Privileged:  true,
 			NetworkMode: container.NetworkMode("container:" + dnsmasq.ID),
-			Resources: container.Resources{
-				Devices: deviceMappings,
-			},
+			Devices:     deviceMappings,
 		}
 
 		if cephEnabled {
@@ -1154,7 +1152,7 @@ func provisionNode(sshClient libssh.Client, n *nodesconfig.NodeLinuxConfig) erro
 func waitForVMToBeUp(cli *client.Client, prefix string, nodeName string) error {
 	logContainerDiagnostics(cli, prefix, nodeName, "pre-ssh")
 	var err error
-	for x := 0; x < 5; x++ {
+	for x := range 5 {
 		err = _cmd(cli, nodeContainer(prefix, nodeName), "ssh.sh echo VM is up", "waiting for node to come up")
 		if err == nil {
 			break

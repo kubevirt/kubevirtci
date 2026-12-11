@@ -42,8 +42,8 @@ func (o *cephOpt) Exec() error {
 			if err != nil {
 				return err
 			}
-			yamlDocs := bytes.Split(yamlData, []byte("---\n"))
-			for _, yamlDoc := range yamlDocs {
+			yamlDocs := bytes.SplitSeq(yamlData, []byte("---\n"))
+			for yamlDoc := range yamlDocs {
 				if len(yamlDoc) == 0 {
 					continue
 				}

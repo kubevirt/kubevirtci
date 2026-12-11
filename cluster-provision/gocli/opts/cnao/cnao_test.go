@@ -50,7 +50,7 @@ var _ = Describe("CnaoOpt", func() {
 			Kind:    "NetworkAddonsConfig"}, "cluster", "")
 		Expect(err).NotTo(HaveOccurred())
 
-		spec, ok := obj.Object["spec"].(map[string]interface{})
+		spec, ok := obj.Object["spec"].(map[string]any)
 		Expect(ok).To(Equal(true))
 		Expect(spec).To(HaveKey("multus"))
 		Expect(spec).To(HaveKey("multusDynamicNetworks"))
@@ -69,7 +69,7 @@ var _ = Describe("CnaoOpt", func() {
 			Kind:    "NetworkAddonsConfig"}, "cluster", "")
 		Expect(err).NotTo(HaveOccurred())
 
-		spec, ok := obj.Object["spec"].(map[string]interface{})
+		spec, ok := obj.Object["spec"].(map[string]any)
 		Expect(ok).To(Equal(true))
 		Expect(spec).To(HaveKey("multusDynamicNetworks"))
 		Expect(spec).To(HaveKey("multus"))
