@@ -4,6 +4,8 @@ set -xe
 
 SCRIPT_PATH=$(dirname "$(realpath "$0")")
 CONFIGURE_VFS_SCRIPT_PATH="$SCRIPT_PATH/sriov-node/configure_vfs.sh"
+VIRTIO_SRIOV_COMPAT_DIR="$SCRIPT_PATH/sriov-node/virtio-sriov-compat"
+INSTALL_VIRTIO_SRIOV_COMPAT_SCRIPT_PATH="$SCRIPT_PATH/sriov-node/install_virtio_sriov_compat.sh"
 
 # These are expected to be exported by cluster-up/hack/common.sh.
 : "${KUBEVIRTCI_CONFIG_PATH:?FATAL: missing KUBEVIRTCI_CONFIG_PATH}"
@@ -57,6 +59,20 @@ function configure_node_vfs() {
   echo "===== SR-IOV configuration completed on $node_name ====="
 }
 
+# Make virtio-net's PF netdev and VF list visible through the PCI sysfs/netlink
+# paths consumed by the unmodified SR-IOV CNI.
+function configure_node_virtio_sriov_compat() {
+  local node_name=$1
+  local encoded_sources
+
+  echo "===== Installing virtio SR-IOV compatibility module on $node_name ====="
+  encoded_sources=$(tar -C "$SCRIPT_PATH/sriov-node" -czf - \
+    install_virtio_sriov_compat.sh \
+    virtio-sriov-compat | base64 -w 0)
+  ssh_to_node "$node_name" "mkdir -p /tmp/kubevirtci-virtio-sriov && printf '%s' '$encoded_sources' | base64 -d | tar xzf - -C /tmp/kubevirtci-virtio-sriov"
+  ssh_to_node "$node_name" "sudo bash /tmp/kubevirtci-virtio-sriov/install_virtio_sriov_compat.sh"
+}
+
 # Get total VFs count on a node
 function get_node_vfs_count() {
   local node_name=$1
@@ -86,9 +102,11 @@ fi
 
 echo "Found $worker_nodes_count worker node(s): ${worker_nodes_array[*]}"
 
+
 # Configure VFs on each worker node
 for node in "${worker_nodes_array[@]}"; do
   configure_node_vfs "$node"
+  configure_node_virtio_sriov_compat "$node"
 done
 
 echo "===== SR-IOV VF Configuration Complete ====="
