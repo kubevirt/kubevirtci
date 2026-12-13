@@ -5,6 +5,7 @@ set -euo pipefail
 COMPAT_DIR="$(dirname "$(realpath "$0")")/virtio-sriov-compat"
 VF_MAC_HELPER="$(dirname "$(realpath "$0")")/program_virtio_vf_mac.sh"
 VF_MAC_UDEV_RULE="$(dirname "$(realpath "$0")")/99-kubevirtci-virtio-vf-mac.rules"
+VF_MAC_INIT="$(dirname "$(realpath "$0")")/initialize_virtio_vf_macs.sh"
 KERNEL_RELEASE="$(uname -r)"
 MODULE_NAME="kubevirtci_virtio_sriov_compat"
 
@@ -21,6 +22,7 @@ install -D -m 0755 \
 install -D -m 0644 \
   "$VF_MAC_UDEV_RULE" \
   /etc/udev/rules.d/99-kubevirtci-virtio-vf-mac.rules
+install -D -m 0755 "$VF_MAC_INIT" /usr/libexec/kubevirtci-init-virtio-vf-macs
 udevadm control --reload-rules
 
 install -D -m 0644 \
@@ -40,6 +42,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/sbin/modprobe ${MODULE_NAME}
+ExecStartPost=/usr/libexec/kubevirtci-init-virtio-vf-macs
 RemainAfterExit=yes
 
 [Install]

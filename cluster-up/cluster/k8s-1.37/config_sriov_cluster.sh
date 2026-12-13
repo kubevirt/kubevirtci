@@ -67,7 +67,7 @@ function configure_node_virtio_sriov_compat() {
 
   echo "===== Installing virtio SR-IOV compatibility module on $node_name ====="
   encoded_sources=$(tar -C "$SCRIPT_PATH/sriov-node" -czf - \
-    install_virtio_sriov_compat.sh \
+    install_virtio_sriov_compat.sh initialize_virtio_vf_macs.sh \
     program_virtio_vf_mac.sh \
     99-kubevirtci-virtio-vf-mac.rules \
     virtio-sriov-compat | base64 -w 0)
