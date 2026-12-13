@@ -57,7 +57,7 @@ function configure_node_vfs() {
 # Get total VFs count on a node
 function get_node_vfs_count() {
   local node_name=$1
-  ssh_to_node "$node_name" "cat /sys/class/net/*/device/sriov_numvfs 2>/dev/null | awk '{s+=\$1} END {print s}'" 2>/dev/null | tr -d '\r' || echo "0"
+  ssh_to_node "$node_name" "cat /sys/bus/pci/devices/*/sriov_numvfs 2>/dev/null | awk '{s+=\$1} END {print s}'" 2>/dev/null | tr -d '\r' || echo "0"
 }
 
 # Wait for allocatable resources to appear

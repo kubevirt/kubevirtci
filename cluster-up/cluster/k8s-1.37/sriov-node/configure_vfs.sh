@@ -74,6 +74,22 @@ function ensure_driver_is_loaded() {
   return 0
 }
 
+function find_sriov_pf_devices() {
+  local net_device net_sys_device candidate
+
+  for net_device in /sys/class/net/*; do
+    [ -e "$net_device/device" ] || continue
+    net_sys_device=$(readlink -e "$net_device/device") || continue
+    # PCI devices expose SR-IOV attributes on the PCI function. virtio-net
+    # inserts a virtio device below that function, unlike older PF layouts.
+    for candidate in "$net_sys_device" "$(dirname "$net_sys_device")"; do
+      [ -e "$candidate/sriov_numvfs" ] || continue
+      echo "$candidate"
+      break
+    done
+  done
+}
+
 DRIVER="${DRIVER:-vfio-pci}"
 DRIVER_KMODULE="${DRIVER_KMODULE:-vfio_pci}"
 VFS_COUNT=${VFS_COUNT:-7}
@@ -84,18 +100,17 @@ validate_run_with_sudo
 validate_sysfs_mount_as_rw
 ensure_driver_is_loaded $DRIVER $DRIVER_KMODULE
 
-sriov_pfs=( $(find /sys/class/net/*/device/sriov_numvfs 2>/dev/null) )
+sriov_pfs=( $(find_sriov_pf_devices) )
 [ "${#sriov_pfs[@]}" -eq 0 ] && echo "FATAL: Could not find available sriov PFs" >&2 && exit 1
 
-for pf_name in $sriov_pfs; do
-  pf_device=$(dirname "$pf_name")
+for pf_device in "${sriov_pfs[@]}"; do
 
   echo "Create VF's"
   create_vfs "$pf_device" "$VFS_COUNT"
 
   echo "Configuring VF's drivers"
   # /sys/class/net/<pf name>/device/virtfn*
-  vfs_sys_devices=$(readlink -e $pf_device/virtfn*)
+  vfs_sys_devices=$(readlink -e "$pf_device"/virtfn*)
   for vf in $vfs_sys_devices; do
     configure_vf_driver "$vf" $DRIVER
     ls -l "$vf/driver"
