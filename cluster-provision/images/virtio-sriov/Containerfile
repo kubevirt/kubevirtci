@@ -1,0 +1,18 @@
+ARG BASE_IMAGE=quay.io/kubevirtci/k8s-1.37:sriov-poc-slim
+FROM ${BASE_IMAGE}
+
+# libguestfs still uses the distribution QEMU and its matching appliance setup.
+RUN cp /usr/libexec/qemu-kvm /usr/libexec/qemu-kvm.stock-local
+COPY qemu-kvm /usr/libexec/qemu-kvm
+COPY vm.sh /vm.sh
+RUN chmod 0755 /usr/libexec/qemu-kvm /vm.sh && \
+    sed -i '/^set -ex/a export LIBGUESTFS_HV=/usr/libexec/qemu-kvm.stock-local' /vm.sh && \
+    sed -i '/-monitor unix:\/tmp\/qemu-monitor.sock,server,nowait \\/a\    -L /usr/share/qemu-kvm \\' /vm.sh
+
+# The locally built upstream QEMU uses different firmware basenames.
+RUN ln -sf /usr/share/seabios/bios-256k.bin /usr/share/qemu-kvm/bios-256k.bin && \
+    for file in /usr/share/seavgabios/*.bin /usr/share/ipxe/*.rom /usr/share/ipxe.efi/*.rom; do \
+      ln -sf "$file" "/usr/share/qemu-kvm/${file##*/}"; \
+    done && \
+    ln -sf /usr/share/ipxe/1af41000.rom /usr/share/qemu-kvm/pxe-virtio.rom && \
+    ln -sf /usr/share/ipxe.efi/1af41000.rom /usr/share/qemu-kvm/efi-virtio.rom
