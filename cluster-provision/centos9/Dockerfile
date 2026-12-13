@@ -20,6 +20,10 @@ RUN dnf -y install \
     $([ "$BUILDARCH" = "s390x" ] && echo "s390utils-core") && \
     dnf clean all
 
+RUN if [ "$BUILDARCH" != "s390x" ]; then \
+      /usr/libexec/qemu-kvm -device virtio-net-pci,help 2>&1 | grep -q 'sriov-pf=<str>'; \
+    fi
+
 FROM base AS imageartifactdownload
 
 ARG BUILDARCH
