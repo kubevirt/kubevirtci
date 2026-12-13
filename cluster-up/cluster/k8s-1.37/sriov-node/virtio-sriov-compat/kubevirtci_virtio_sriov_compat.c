@@ -31,11 +31,18 @@ static struct net_device_ops *compat_netdev_ops;
 static unsigned int vf_count;
 static u8 (*vf_macs)[ETH_ALEN];
 static bool *vf_mac_set;
+static u16 *vf_vlans;
 static DEFINE_MUTEX(vf_mac_lock);
 static DEFINE_SPINLOCK(vf_mac_state_lock);
 static DECLARE_COMPLETION(vf_mac_completion);
 static u32 vf_mac_request_sequence;
 static int vf_mac_request_result;
+static DEFINE_MUTEX(vf_vlan_lock);
+static DEFINE_SPINLOCK(vf_vlan_state_lock);
+static DECLARE_COMPLETION(vf_vlan_completion);
+static u32 vf_vlan_request_sequence;
+static int vf_vlan_request_result;
+
 static ssize_t vf_mac_result_store(struct device *dev,
 				   struct device_attribute *attr,
 				   const char *buf, size_t count)
@@ -59,8 +66,31 @@ static ssize_t vf_mac_result_store(struct device *dev,
 }
 static DEVICE_ATTR_WO(vf_mac_result);
 
+static ssize_t vf_vlan_result_store(struct device *dev,
+				    struct device_attribute *attr,
+				    const char *buf, size_t count)
+{
+	unsigned long flags;
+	u32 sequence;
+	int result;
+
+	if (sscanf(buf, "%u %d", &sequence, &result) != 2)
+		return -EINVAL;
+	spin_lock_irqsave(&vf_vlan_state_lock, flags);
+	if (sequence != vf_vlan_request_sequence) {
+		spin_unlock_irqrestore(&vf_vlan_state_lock, flags);
+		return -ESTALE;
+	}
+	vf_vlan_request_result = result;
+	spin_unlock_irqrestore(&vf_vlan_state_lock, flags);
+	complete(&vf_vlan_completion);
+	return count;
+}
+static DEVICE_ATTR_WO(vf_vlan_result);
+
 static struct attribute *compat_attrs[] = {
 	&dev_attr_vf_mac_result.attr,
+	&dev_attr_vf_vlan_result.attr,
 	NULL,
 };
 
@@ -148,7 +178,10 @@ out_unlock:
  * entry to exist when it reads the PF's netlink VF list. This reports the VF
  * index and applies requested MACs through the VF's virtio_net control queue.
  *
- * Only untagged VLAN requests are supported until the relay is installed.
+ * CNI sends a VLAN request for each NAD. Relay it to the provider's bridge
+ * controller and report the applied VLAN through netlink. CNI sets a VF's MAC
+ * when requested, and the value is retained for netlink reads. Other VF
+ * controls remain unsupported until an E2E test demonstrates they are needed.
  */
 static int compat_get_vf_config(struct net_device *dev, int vf,
 				struct ifla_vf_info *info)
@@ -163,7 +196,7 @@ static int compat_get_vf_config(struct net_device *dev, int vf,
 		return -EINVAL;
 
 	info->vf = vf;
-	info->vlan = 0;
+	info->vlan = vf_vlans[vf];
 	info->qos = 0;
 	info->vlan_proto = htons(ETH_P_8021Q);
 	if (vf_mac_set[vf])
@@ -199,10 +232,55 @@ static int compat_set_vf_mac(struct net_device *dev, int vf, u8 *mac)
 static int compat_set_vf_vlan(struct net_device *dev, int vf, u16 vlan,
 			      u8 qos, __be16 vlan_proto)
 {
-	/* CNI also sends VLAN-zero requests for untagged networks. */
-	if (vf < 0 || vf >= vf_count)
+	struct pci_dev *pdev;
+	char sequence_env[48], vf_env[48], vlan_env[48];
+	char *envp[] = { sequence_env, vf_env, vlan_env, NULL };
+	unsigned long flags, waited;
+	u32 sequence;
+	int err;
+
+	if (!dev->dev.parent || !dev_is_pci(dev->dev.parent))
+		return -EOPNOTSUPP;
+
+	pdev = to_pci_dev(dev->dev.parent);
+	if (vf < 0 || vf >= vf_count || vf >= pci_num_vf(pdev))
 		return -EINVAL;
-	return vlan || qos || vlan_proto != htons(ETH_P_8021Q) ? -EOPNOTSUPP : 0;
+
+	if (vlan > 4094 || qos != 0 || vlan_proto != htons(ETH_P_8021Q))
+		return -EOPNOTSUPP;
+
+	rtnl_unlock();
+	mutex_lock(&vf_vlan_lock);
+	spin_lock_irqsave(&vf_vlan_state_lock, flags);
+	sequence = ++vf_vlan_request_sequence;
+	vf_vlan_request_result = -EINPROGRESS;
+	reinit_completion(&vf_vlan_completion);
+	spin_unlock_irqrestore(&vf_vlan_state_lock, flags);
+	snprintf(sequence_env, sizeof(sequence_env),
+		 "KUBEVIRT_CI_VF_VLAN_SEQ=%u", sequence);
+	snprintf(vf_env, sizeof(vf_env), "KUBEVIRT_CI_VF_VLAN_VF=%d", vf);
+	snprintf(vlan_env, sizeof(vlan_env), "KUBEVIRT_CI_VF_VLAN=%u", vlan);
+	err = kobject_uevent_env(&pf_netdev->dev.kobj, KOBJ_CHANGE, envp);
+	if (!err) {
+		waited = wait_for_completion_timeout(&vf_vlan_completion,
+						     msecs_to_jiffies(10000));
+		if (!waited)
+			err = -ETIMEDOUT;
+		else {
+			spin_lock_irqsave(&vf_vlan_state_lock, flags);
+			err = vf_vlan_request_result ? -EIO : 0;
+			spin_unlock_irqrestore(&vf_vlan_state_lock, flags);
+		}
+	}
+	mutex_unlock(&vf_vlan_lock);
+	rtnl_lock();
+	if (err) {
+		dev_err(&pdev->dev, "VF %d VLAN %u bridge update failed: %d\n",
+			vf, vlan, err);
+		return err < 0 ? err : -EIO;
+	}
+	vf_vlans[vf] = vlan;
+	return 0;
 }
 
 static int prepare_pf_netdev(void)
@@ -236,9 +314,11 @@ static int prepare_pf_netdev(void)
 	vf_count = pci_num_vf(pdev);
 	vf_macs = kcalloc(vf_count, sizeof(*vf_macs), GFP_KERNEL);
 	vf_mac_set = kcalloc(vf_count, sizeof(*vf_mac_set), GFP_KERNEL);
-	if (!vf_macs || !vf_mac_set) {
+	vf_vlans = kcalloc(vf_count, sizeof(*vf_vlans), GFP_KERNEL);
+	if (!vf_macs || !vf_mac_set || !vf_vlans) {
 		kfree(vf_macs);
 		kfree(vf_mac_set);
+		kfree(vf_vlans);
 		vf_macs = NULL;
 		vf_mac_set = NULL;
 		vf_count = 0;
@@ -254,6 +334,7 @@ static int prepare_pf_netdev(void)
 	if (!compat_netdev_ops) {
 		kfree(vf_macs);
 		kfree(vf_mac_set);
+		kfree(vf_vlans);
 		vf_macs = NULL;
 		vf_mac_set = NULL;
 		vf_count = 0;
@@ -278,6 +359,7 @@ static int prepare_pf_netdev(void)
 		compat_netdev_ops = NULL;
 		kfree(vf_macs);
 		kfree(vf_mac_set);
+		kfree(vf_vlans);
 		vf_macs = NULL;
 		vf_mac_set = NULL;
 		vf_count = 0;
@@ -294,6 +376,7 @@ static int prepare_pf_netdev(void)
 		compat_netdev_ops = NULL;
 		kfree(vf_macs);
 		kfree(vf_mac_set);
+		kfree(vf_vlans);
 		vf_macs = NULL;
 		vf_mac_set = NULL;
 		vf_count = 0;
@@ -339,6 +422,7 @@ static void __exit virtio_sriov_compat_exit(void)
 	kfree(compat_netdev_ops);
 	kfree(vf_macs);
 	kfree(vf_mac_set);
+	kfree(vf_vlans);
 	put_device(virtio_parent);
 	pci_dev_put(pf_pci_dev);
 	dev_put(pf_netdev);

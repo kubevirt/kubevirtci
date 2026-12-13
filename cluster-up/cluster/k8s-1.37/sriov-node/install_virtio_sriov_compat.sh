@@ -6,6 +6,9 @@ COMPAT_DIR="$(dirname "$(realpath "$0")")/virtio-sriov-compat"
 VF_MAC_HELPER="$(dirname "$(realpath "$0")")/program_virtio_vf_mac.sh"
 VF_MAC_UDEV_RULE="$(dirname "$(realpath "$0")")/99-kubevirtci-virtio-vf-mac.rules"
 VF_MAC_INIT="$(dirname "$(realpath "$0")")/initialize_virtio_vf_macs.sh"
+VF_VLAN_HELPER="$(dirname "$(realpath "$0")")/program_virtio_vf_vlan.sh"
+VF_VLAN_UDEV_RULE="$(dirname "$(realpath "$0")")/99-kubevirtci-virtio-vf-vlan.rules"
+VF_VLAN_RELAY="$(dirname "$(realpath "$0")")/virtio_vf_vlan_relay.sh"
 KERNEL_RELEASE="$(uname -r)"
 MODULE_NAME="kubevirtci_virtio_sriov_compat"
 
@@ -23,6 +26,9 @@ install -D -m 0644 \
   "$VF_MAC_UDEV_RULE" \
   /etc/udev/rules.d/99-kubevirtci-virtio-vf-mac.rules
 install -D -m 0755 "$VF_MAC_INIT" /usr/libexec/kubevirtci-init-virtio-vf-macs
+install -D -m 0755 "$VF_VLAN_HELPER" /usr/lib/udev/kubevirtci-program-virtio-vf-vlan
+install -D -m 0644 "$VF_VLAN_UDEV_RULE" /etc/udev/rules.d/99-kubevirtci-virtio-vf-vlan.rules
+install -D -m 0755 "$VF_VLAN_RELAY" /usr/libexec/kubevirtci-virtio-vf-vlan-relay
 udevadm control --reload-rules
 
 install -D -m 0644 \
@@ -49,10 +55,27 @@ RemainAfterExit=yes
 WantedBy=multi-user.target
 EOF
 
+cat > /etc/systemd/system/kubevirtci-virtio-vf-vlan-relay.service <<EOF
+[Unit]
+Description=Relay emulated VF VLAN requests to the provider bridge
+After=network-online.target kubevirtci-virtio-sriov-compat.service
+Requires=kubevirtci-virtio-sriov-compat.service
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/bash -c 'test -p /run/kubevirtci-virtio-vf-vlan.fifo || mkfifo -m 0600 /run/kubevirtci-virtio-vf-vlan.fifo'
+ExecStart=/usr/libexec/kubevirtci-virtio-vf-vlan-relay
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+EOF
 
 systemctl daemon-reload
 systemctl enable kubevirtci-virtio-sriov-compat.service
 systemctl restart kubevirtci-virtio-sriov-compat.service
+systemctl enable kubevirtci-virtio-vf-vlan-relay.service
+systemctl restart kubevirtci-virtio-vf-vlan-relay.service
 
 pf_device="$(readlink -e /sys/class/net/sriov0/device)"
 pf_bdf="$(basename "$pf_device")"

@@ -6,6 +6,7 @@ SCRIPT_PATH=$(dirname "$(realpath "$0")")
 CONFIGURE_VFS_SCRIPT_PATH="$SCRIPT_PATH/sriov-node/configure_vfs.sh"
 VIRTIO_SRIOV_COMPAT_DIR="$SCRIPT_PATH/sriov-node/virtio-sriov-compat"
 INSTALL_VIRTIO_SRIOV_COMPAT_SCRIPT_PATH="$SCRIPT_PATH/sriov-node/install_virtio_sriov_compat.sh"
+VIRTIO_VF_VLAN_SERVER="$SCRIPT_PATH/sriov-node/virtio_vf_vlan_server.py"
 
 # These are expected to be exported by cluster-up/hack/common.sh.
 : "${KUBEVIRTCI_CONFIG_PATH:?FATAL: missing KUBEVIRTCI_CONFIG_PATH}"
@@ -68,11 +69,37 @@ function configure_node_virtio_sriov_compat() {
   echo "===== Installing virtio SR-IOV compatibility module on $node_name ====="
   encoded_sources=$(tar -C "$SCRIPT_PATH/sriov-node" -czf - \
     install_virtio_sriov_compat.sh initialize_virtio_vf_macs.sh \
-    program_virtio_vf_mac.sh \
-    99-kubevirtci-virtio-vf-mac.rules \
+    program_virtio_vf_mac.sh program_virtio_vf_vlan.sh virtio_vf_vlan_relay.sh \
+    99-kubevirtci-virtio-vf-mac.rules 99-kubevirtci-virtio-vf-vlan.rules \
     virtio-sriov-compat | base64 -w 0)
   ssh_to_node "$node_name" "mkdir -p /tmp/kubevirtci-virtio-sriov && printf '%s' '$encoded_sources' | base64 -d | tar xzf - -C /tmp/kubevirtci-virtio-sriov"
   ssh_to_node "$node_name" "sudo bash /tmp/kubevirtci-virtio-sriov/install_virtio_sriov_compat.sh"
+}
+
+# All provider node containers share a network namespace and br-sriov. Run a
+# small bridge controller there so PF VLAN requests affect the VF tap ports.
+function start_virtio_vf_vlan_server() {
+  local runtime=(podman)
+  if [[ "${KUBEVIRTCI_RUNTIME:-}" == docker ]]; then
+    runtime=(docker)
+  elif [[ -n "${KUBEVIRTCI_PODMAN_SOCKET:-}" ]]; then
+    runtime=(podman --remote --url="unix://${KUBEVIRTCI_PODMAN_SOCKET}")
+  fi
+  local container="${KUBEVIRT_PROVIDER}-node01"
+  "${runtime[@]}" cp "$VIRTIO_VF_VLAN_SERVER" "$container:/usr/local/bin/kubevirtci-virtio-vf-vlan-server"
+  if ! "${runtime[@]}" exec "$container" curl --fail --silent --max-time 1 \
+    http://192.168.66.2:17401/health >/dev/null 2>&1; then
+    "${runtime[@]}" exec -d "$container" python3 -u /usr/local/bin/kubevirtci-virtio-vf-vlan-server
+  fi
+  for _ in $(seq 1 20); do
+    if "${runtime[@]}" exec "$container" curl --fail --silent --max-time 1 \
+      http://192.168.66.2:17401/health >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.2
+  done
+  echo "FATAL: virtio VF VLAN bridge controller did not start" >&2
+  return 1
 }
 
 # Get total VFs count on a node
@@ -104,6 +131,7 @@ fi
 
 echo "Found $worker_nodes_count worker node(s): ${worker_nodes_array[*]}"
 
+start_virtio_vf_vlan_server
 
 # Configure VFs on each worker node
 for node in "${worker_nodes_array[@]}"; do
