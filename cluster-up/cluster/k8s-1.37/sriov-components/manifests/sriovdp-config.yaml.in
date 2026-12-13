@@ -11,7 +11,8 @@ data:
         "resourceName": "$RESOURCE_NAME",
         "selectors": {
           "drivers": $DRIVERS,
-          "pfNames": $PF_NAMES
+          "vendors": $VENDORS,
+          "devices": $DEVICES
         }
       }]
     }

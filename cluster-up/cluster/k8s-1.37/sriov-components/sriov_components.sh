@@ -106,20 +106,18 @@ function sriov_components::wait_allocatable_resource() {
 }
 
 function sriov_components::deploy() {
-  local -r pf_names=$1
-  local -r drivers=$2
-  local -r resource_prefix=$3
-  local -r resource_name=$4
-  local -r label_key=$5
-  local -r label_value=$6
+  local -r drivers=$1
+  local -r vendors=$2
+  local -r devices=$3
+  local -r resource_prefix=$4
+  local -r resource_name=$5
+  local -r label_key=$6
+  local -r label_value=$7
 
   _create_custom_manifests_dir
   _prepare_node_selector_patch "$label_key" "$label_value"
   _prepare_sriovdp_resource_prefix_patch "$resource_prefix"
-  _prepare_device_plugin_config \
-    "$pf_names" \
-    "$resource_name" \
-    "$drivers"
+  _prepare_device_plugin_config "$resource_name" "$drivers" "$vendors" "$devices"
   _deploy_sriov_components
 
   return 0
@@ -170,14 +168,16 @@ function _prepare_sriovdp_resource_prefix_patch() {
 }
 
 function _prepare_device_plugin_config() {
-  local -r pf_names=$1
-  local -r resource_name=$2
-  local -r drivers=$3
+  local -r resource_name=$1
+  local -r drivers=$2
+  local -r vendors=$3
+  local -r devices=$4
 
   (
     export RESOURCE_NAME=$resource_name
     export DRIVERS=$(_format_json_array "$drivers")
-    export PF_NAMES=$(_format_json_array "$pf_names")
+    export VENDORS=$(_format_json_array "$vendors")
+    export DEVICES=$(_format_json_array "$devices")
     envsubst < "$SRIOV_DEVICE_PLUGIN_CONFIG_TEMPLATE" > "$SRIOV_DEVICE_PLUGIN_CONFIG"
   )
 

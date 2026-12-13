@@ -20,6 +20,9 @@ SRIOVDP_RESOURCE_PREFIX="kubevirt.io"
 SRIOVDP_RESOURCE_NAME="sriov_net"
 VFS_DRIVER="vfio-pci"
 VFS_DRIVER_KMODULE="vfio_pci"
+# QEMU's composable virtio-net SR-IOV VFs use vendor/device 1af4:1041.
+SRIOVDP_VENDOR="1af4"
+SRIOVDP_DEVICE="1041"
 VFS_COUNT="${VFS_COUNT:-7}"
 KUBEVIRT_USE_DRA=${KUBEVIRT_USE_DRA:-false}
 
@@ -97,15 +100,13 @@ for node in "${worker_nodes_array[@]}"; do
 done
 
 echo ""
-# Collect PF names from all nodes
-PFS_IN_USE="sriov0"  # Our SR-IOV interface
-
 if [[ "$KUBEVIRT_USE_DRA" != "true" ]]; then
   echo ""
   echo "===== Deploying SR-IOV Device Plugin ====="
   sriov_components::deploy \
-    "$PFS_IN_USE" \
     "$VFS_DRIVER" \
+    "$SRIOVDP_VENDOR" \
+    "$SRIOVDP_DEVICE" \
     "$SRIOVDP_RESOURCE_PREFIX" "$SRIOVDP_RESOURCE_NAME" \
     "$SRIOV_NODE_LABEL_KEY" "$SRIOV_NODE_LABEL_VALUE"
 
