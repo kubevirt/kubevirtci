@@ -220,6 +220,16 @@ root_partition="$(detect_root_partition)"
 numa_arg=""
 sriov_pxb_numa_arg=""
 secondary_nic_pxb_args=""
+sriov_vf_args=""
+VFS_COUNT=${VFS_COUNT:-7}
+# QEMU's composable virtio-net SR-IOV model requires each VF to be declared
+# explicitly. Keep this in sync with the cluster SR-IOV setup's default.
+for vf_index in $(seq 1 ${VFS_COUNT}); do
+    sriov_vf_args+=" -netdev tap,id=sriovvfnet${vf_index},ifname=sv${n}vf${vf_index},script=no,downscript=no"
+    # The VF may be passed through to a nested QEMU via VFIO. Enable virtio's
+    # IOMMU platform support so its DMA uses the PCI bus IOMMU address space.
+    sriov_vf_args+=" -device virtio-net-pci,bus=sriovrp,addr=0x0.0x${vf_index},iommu_platform=on,netdev=sriovvfnet${vf_index},sriov-pf=sriovpf"
+done
 host_arch="$(uname -m)"
 if [ "${host_arch}" != "s390x" ] && [ "${NUMA}" != 0 ]; then
     numa_mem_unit="${MEMORY//[[:digit:]]/}"
@@ -276,7 +286,8 @@ else
     -device pxb-pcie,id=sriovpxb,bus=pcie.0,bus_nr=128${sriov_pxb_numa_arg} \
     ${secondary_nic_pxb_args} \
     -device pcie-root-port,id=sriovrp,slot=3,chassis=3,bus=sriovpxb \
-    -device igb,id=igb0,bus=sriovrp,netdev=sriovnet0,mac=52:55:00:d1:57:${n} \
+    ${sriov_vf_args} \
+    -device virtio-net-pci,id=sriovpf,bus=sriovrp,addr=0x0.0x0,netdev=sriovnet0,mac=52:55:00:d1:57:${n} \
     -netdev tap,id=sriovnet0,ifname=tap-sriov${n},script=no,downscript=no \
     -device virtio-rng-pci,bus=pcie.0 \
     -initrd /initrd.img \

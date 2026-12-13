@@ -35,15 +35,17 @@ Interfaces that are neither listed in KUBEVIRT_SECONDARY_IFACES_TO_BRIDGE nor in
 unconfigured.
 
 Prepare the cluster for the emulated SR-IOV, with device plugin:
-(This requires `KUBEVIRT_PROVIDER` `k8s-1.35` or newer)
+(This requires `KUBEVIRT_PROVIDER` `k8s-1.37` or newer)
 ```
-export KUBEVIRT_PROVIDER=k8s-1.36
+export KUBEVIRT_PROVIDER=k8s-1.37
 export KUBEVIRT_WITH_CNAO=true
 export KUBEVIRT_WITH_SRIOV=true
 make cluster-up
 ```
 When enabled, cluster-up will install Multus CNI and configure each cluster node QEMU instance
-to use emulated SR-IOV Physical Function (PF), and create Virtual Functions (VF).
+to use a QEMU-emulated virtio-net SR-IOV Physical Function (PF) with seven Virtual Functions
+(VFs) by default. Set `VFS_COUNT` to change the VF count. This requires QEMU 10.1 or newer
+with composable virtio-net SR-IOV support. The PF and VFs connect to the emulated SR-IOV bridge.
 
 To build and install the fake vGPU mediated-device driver on worker nodes during cluster-up:
 (This requires `KUBEVIRT_PROVIDER` `k8s-1.37` or newer)
