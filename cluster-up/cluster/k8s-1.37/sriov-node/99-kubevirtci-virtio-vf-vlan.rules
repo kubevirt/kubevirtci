@@ -1,1 +1,0 @@
-SUBSYSTEM=="net", KERNEL=="sriov0", ACTION=="change", ENV{KUBEVIRT_CI_VF_VLAN_SEQ}=="?*", RUN+="/usr/lib/udev/kubevirtci-program-virtio-vf-vlan %E{KUBEVIRT_CI_VF_VLAN_SEQ} %E{KUBEVIRT_CI_VF_VLAN_VF} %E{KUBEVIRT_CI_VF_VLAN}"

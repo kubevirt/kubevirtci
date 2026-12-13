@@ -4,14 +4,11 @@ set -euo pipefail
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-sequence=${1:?request sequence is required}
-vf_bdf=${2:?VF PCI address is required}
-vf_mac=${3:?VF MAC address is required}
+vf_bdf=${1:?VF PCI address is required}
+vf_mac=${2:?VF MAC address is required}
 vf_device="/sys/bus/pci/devices/${vf_bdf}"
 vfio_driver=/sys/bus/pci/drivers/vfio-pci
 virtio_driver=/sys/bus/pci/drivers/virtio-pci
-result_path=/sys/class/net/sriov0/vf_mac_result
-status=1
 
 restore_vfio() {
 	local current_driver_path current_driver
@@ -34,8 +31,7 @@ finish() {
 	local rc=$?
 	trap - EXIT
 	set +e
-	restore_vfio || status=1
-	printf '%s %s\n' "${sequence}" "${status}" > "${result_path}"
+	restore_vfio || rc=1
 	exit "${rc}"
 }
 trap finish EXIT
@@ -62,4 +58,3 @@ done
 
 [[ -n "${vf_netdev}" ]]
 ip link set dev "${vf_netdev}" address "${vf_mac}"
-status=0

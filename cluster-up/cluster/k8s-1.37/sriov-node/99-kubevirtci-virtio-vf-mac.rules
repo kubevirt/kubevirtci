@@ -1,1 +1,0 @@
-SUBSYSTEM=="net", KERNEL=="sriov0", ACTION=="change", ENV{KUBEVIRT_CI_VF_MAC_SEQ}=="?*", RUN+="/usr/lib/udev/kubevirtci-program-virtio-vf-mac %E{KUBEVIRT_CI_VF_MAC_SEQ} %E{KUBEVIRT_CI_VF_MAC_BDF} %E{KUBEVIRT_CI_VF_MAC}"

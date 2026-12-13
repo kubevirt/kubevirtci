@@ -32,71 +32,84 @@ static unsigned int vf_count;
 static u8 (*vf_macs)[ETH_ALEN];
 static bool *vf_mac_set;
 static u16 *vf_vlans;
-static DEFINE_MUTEX(vf_mac_lock);
-static DEFINE_SPINLOCK(vf_mac_state_lock);
-static DECLARE_COMPLETION(vf_mac_completion);
-static u32 vf_mac_request_sequence;
-static int vf_mac_request_result;
-static DEFINE_MUTEX(vf_vlan_lock);
-static DEFINE_SPINLOCK(vf_vlan_state_lock);
-static DECLARE_COMPLETION(vf_vlan_completion);
-static u32 vf_vlan_request_sequence;
-static int vf_vlan_request_result;
+/* One synchronous control request per PF; the agent runs outside udev. */
+static DEFINE_MUTEX(vf_request_lock);
+static DEFINE_SPINLOCK(vf_result_lock);
+static DECLARE_COMPLETION(vf_completion);
+static u32 vf_sequence;
+static int vf_result;
 
-static ssize_t vf_mac_result_store(struct device *dev,
-				   struct device_attribute *attr,
-				   const char *buf, size_t count)
+static ssize_t vf_result_store(struct device *dev,
+			       struct device_attribute *attr,
+			       const char *buf, size_t count)
 {
 	unsigned long flags;
 	u32 sequence;
 	int result;
 
-	if (sscanf(buf, "%u %d", &sequence, &result) != 2)
+	if (sscanf(buf, "%u %d", &sequence, &result) != 2 ||
+	    (result != 0 && result != 1))
 		return -EINVAL;
-
-	spin_lock_irqsave(&vf_mac_state_lock, flags);
-	if (sequence != vf_mac_request_sequence) {
-		spin_unlock_irqrestore(&vf_mac_state_lock, flags);
+	spin_lock_irqsave(&vf_result_lock, flags);
+	if (sequence != vf_sequence || vf_result != -EINPROGRESS) {
+		spin_unlock_irqrestore(&vf_result_lock, flags);
 		return -ESTALE;
 	}
-	vf_mac_request_result = result;
-	spin_unlock_irqrestore(&vf_mac_state_lock, flags);
-	complete(&vf_mac_completion);
+	vf_result = result;
+	/* Keep sequence validation and completion atomic with the next request. */
+	complete(&vf_completion);
+	spin_unlock_irqrestore(&vf_result_lock, flags);
 	return count;
 }
-static DEVICE_ATTR_WO(vf_mac_result);
-
-static ssize_t vf_vlan_result_store(struct device *dev,
-				    struct device_attribute *attr,
-				    const char *buf, size_t count)
-{
-	unsigned long flags;
-	u32 sequence;
-	int result;
-
-	if (sscanf(buf, "%u %d", &sequence, &result) != 2)
-		return -EINVAL;
-	spin_lock_irqsave(&vf_vlan_state_lock, flags);
-	if (sequence != vf_vlan_request_sequence) {
-		spin_unlock_irqrestore(&vf_vlan_state_lock, flags);
-		return -ESTALE;
-	}
-	vf_vlan_request_result = result;
-	spin_unlock_irqrestore(&vf_vlan_state_lock, flags);
-	complete(&vf_vlan_completion);
-	return count;
-}
-static DEVICE_ATTR_WO(vf_vlan_result);
+static DEVICE_ATTR_WO(vf_result);
 
 static struct attribute *compat_attrs[] = {
-	&dev_attr_vf_mac_result.attr,
-	&dev_attr_vf_vlan_result.attr,
+	&dev_attr_vf_result.attr,
 	NULL,
 };
 
 static const struct attribute_group compat_attr_group = {
 	.attrs = compat_attrs,
 };
+
+static int request_vf_update(const char *action, const char *arg1,
+			     const char *arg2, unsigned int timeout_ms)
+{
+	char seq_env[48], action_env[48], arg1_env[64], arg2_env[64];
+	char *envp[] = { seq_env, action_env, arg1_env, arg2_env, NULL };
+	unsigned long flags;
+	u32 sequence;
+	int err;
+
+	ASSERT_RTNL();
+	/* MAC programming probes/removes a netdev, so it must acquire RTNL. */
+	rtnl_unlock();
+	mutex_lock(&vf_request_lock);
+	spin_lock_irqsave(&vf_result_lock, flags);
+	sequence = ++vf_sequence;
+	vf_result = -EINPROGRESS;
+	reinit_completion(&vf_completion);
+	spin_unlock_irqrestore(&vf_result_lock, flags);
+
+	snprintf(seq_env, sizeof(seq_env), "KUBEVIRT_CI_VF_SEQ=%u", sequence);
+	snprintf(action_env, sizeof(action_env), "KUBEVIRT_CI_VF_ACTION=%s", action);
+	snprintf(arg1_env, sizeof(arg1_env), "KUBEVIRT_CI_VF_ARG1=%s", arg1);
+	snprintf(arg2_env, sizeof(arg2_env), "KUBEVIRT_CI_VF_ARG2=%s", arg2);
+	err = kobject_uevent_env(&pf_netdev->dev.kobj, KOBJ_CHANGE, envp);
+	if (!err && !wait_for_completion_timeout(&vf_completion,
+					       msecs_to_jiffies(timeout_ms)))
+		err = -ETIMEDOUT;
+	spin_lock_irqsave(&vf_result_lock, flags);
+	if (!err)
+		err = vf_result ? -EIO : 0;
+	vf_result = err;
+	spin_unlock_irqrestore(&vf_result_lock, flags);
+	rtnl_lock();
+	mutex_unlock(&vf_request_lock);
+	if (err)
+		netdev_err(pf_netdev, "VF %s request failed: %d\n", action, err);
+	return err;
+}
 
 /*
  * An emulated virtio VF has no PF firmware to apply ndo_set_vf_mac. Temporarily
@@ -107,68 +120,26 @@ static const struct attribute_group compat_attr_group = {
 static int program_vf_mac(struct pci_dev *pf_pdev, int vf, const u8 *mac)
 {
 	struct pci_dev *vf_pdev;
-	char sequence_env[48], bdf_env[48], mac_env[64];
-	char *envp[] = { sequence_env, bdf_env, mac_env, NULL };
-	unsigned long flags;
-	unsigned long waited;
-	u32 sequence;
-	int err;
-	int devfn;
+	char address[18];
+	int devfn = pci_iov_virtfn_devfn(pf_pdev, vf);
+	int err = -ENODEV;
 
-	ASSERT_RTNL();
-	if (!mutex_trylock(&vf_mac_lock))
-		return -EBUSY;
-
-	devfn = pci_iov_virtfn_devfn(pf_pdev, vf);
 	vf_pdev = pci_get_domain_bus_and_slot(pci_domain_nr(pf_pdev->bus),
 					      pf_pdev->bus->number, devfn);
-	if (!vf_pdev) {
-		err = -ENODEV;
-		goto out_unlock;
-	}
+	if (!vf_pdev)
+		return -ENODEV;
 	if (!vf_pdev->is_virtfn || vf_pdev->physfn != pf_pdev ||
-	    pci_iov_vf_id(vf_pdev) != vf) {
-		err = -ENODEV;
+	    pci_iov_vf_id(vf_pdev) != vf)
 		goto out_put;
-	}
-
 	if (!vf_pdev->dev.driver ||
 	    strcmp(vf_pdev->dev.driver->name, "vfio-pci")) {
 		err = -EBUSY;
 		goto out_put;
 	}
-
-	spin_lock_irqsave(&vf_mac_state_lock, flags);
-	sequence = ++vf_mac_request_sequence;
-	vf_mac_request_result = -EINPROGRESS;
-	reinit_completion(&vf_mac_completion);
-	spin_unlock_irqrestore(&vf_mac_state_lock, flags);
-	snprintf(sequence_env, sizeof(sequence_env),
-		 "KUBEVIRT_CI_VF_MAC_SEQ=%u", sequence);
-	snprintf(bdf_env, sizeof(bdf_env), "KUBEVIRT_CI_VF_MAC_BDF=%s",
-		 pci_name(vf_pdev));
-	snprintf(mac_env, sizeof(mac_env), "KUBEVIRT_CI_VF_MAC=%pM", mac);
-
-	rtnl_unlock();
-	err = kobject_uevent_env(&pf_netdev->dev.kobj, KOBJ_CHANGE, envp);
-	if (!err) {
-		waited = wait_for_completion_timeout(&vf_mac_completion,
-						     msecs_to_jiffies(30000));
-		if (!waited)
-			err = -ETIMEDOUT;
-		else {
-			spin_lock_irqsave(&vf_mac_state_lock, flags);
-			err = vf_mac_request_result ? -EIO : 0;
-			spin_unlock_irqrestore(&vf_mac_state_lock, flags);
-		}
-	}
-	rtnl_lock();
-	if (err)
-		dev_err(&vf_pdev->dev, "VF MAC programming failed: %d\n", err);
+	snprintf(address, sizeof(address), "%pM", mac);
+	err = request_vf_update("mac", pci_name(vf_pdev), address, 30000);
 out_put:
 	pci_dev_put(vf_pdev);
-out_unlock:
-	mutex_unlock(&vf_mac_lock);
 	return err;
 }
 
@@ -232,55 +203,19 @@ static int compat_set_vf_mac(struct net_device *dev, int vf, u8 *mac)
 static int compat_set_vf_vlan(struct net_device *dev, int vf, u16 vlan,
 			      u8 qos, __be16 vlan_proto)
 {
-	struct pci_dev *pdev;
-	char sequence_env[48], vf_env[48], vlan_env[48];
-	char *envp[] = { sequence_env, vf_env, vlan_env, NULL };
-	unsigned long flags, waited;
-	u32 sequence;
+	char vf_arg[12], vlan_arg[6];
 	int err;
 
-	if (!dev->dev.parent || !dev_is_pci(dev->dev.parent))
-		return -EOPNOTSUPP;
-
-	pdev = to_pci_dev(dev->dev.parent);
-	if (vf < 0 || vf >= vf_count || vf >= pci_num_vf(pdev))
+	if (vf < 0 || vf >= vf_count || vf >= pci_num_vf(pf_pci_dev))
 		return -EINVAL;
-
 	if (vlan > 4094 || qos != 0 || vlan_proto != htons(ETH_P_8021Q))
 		return -EOPNOTSUPP;
-
-	rtnl_unlock();
-	mutex_lock(&vf_vlan_lock);
-	spin_lock_irqsave(&vf_vlan_state_lock, flags);
-	sequence = ++vf_vlan_request_sequence;
-	vf_vlan_request_result = -EINPROGRESS;
-	reinit_completion(&vf_vlan_completion);
-	spin_unlock_irqrestore(&vf_vlan_state_lock, flags);
-	snprintf(sequence_env, sizeof(sequence_env),
-		 "KUBEVIRT_CI_VF_VLAN_SEQ=%u", sequence);
-	snprintf(vf_env, sizeof(vf_env), "KUBEVIRT_CI_VF_VLAN_VF=%d", vf);
-	snprintf(vlan_env, sizeof(vlan_env), "KUBEVIRT_CI_VF_VLAN=%u", vlan);
-	err = kobject_uevent_env(&pf_netdev->dev.kobj, KOBJ_CHANGE, envp);
-	if (!err) {
-		waited = wait_for_completion_timeout(&vf_vlan_completion,
-						     msecs_to_jiffies(10000));
-		if (!waited)
-			err = -ETIMEDOUT;
-		else {
-			spin_lock_irqsave(&vf_vlan_state_lock, flags);
-			err = vf_vlan_request_result ? -EIO : 0;
-			spin_unlock_irqrestore(&vf_vlan_state_lock, flags);
-		}
-	}
-	mutex_unlock(&vf_vlan_lock);
-	rtnl_lock();
-	if (err) {
-		dev_err(&pdev->dev, "VF %d VLAN %u bridge update failed: %d\n",
-			vf, vlan, err);
-		return err < 0 ? err : -EIO;
-	}
-	vf_vlans[vf] = vlan;
-	return 0;
+	snprintf(vf_arg, sizeof(vf_arg), "%d", vf);
+	snprintf(vlan_arg, sizeof(vlan_arg), "%u", vlan);
+	err = request_vf_update("vlan", vf_arg, vlan_arg, 10000);
+	if (!err)
+		vf_vlans[vf] = vlan;
+	return err;
 }
 
 static int prepare_pf_netdev(void)
