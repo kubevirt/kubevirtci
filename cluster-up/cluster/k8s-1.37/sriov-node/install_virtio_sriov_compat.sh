@@ -3,6 +3,8 @@
 set -euo pipefail
 
 COMPAT_DIR="$(dirname "$(realpath "$0")")/virtio-sriov-compat"
+VF_MAC_HELPER="$(dirname "$(realpath "$0")")/program_virtio_vf_mac.sh"
+VF_MAC_UDEV_RULE="$(dirname "$(realpath "$0")")/99-kubevirtci-virtio-vf-mac.rules"
 KERNEL_RELEASE="$(uname -r)"
 MODULE_NAME="kubevirtci_virtio_sriov_compat"
 
@@ -12,6 +14,14 @@ if [ ! -f "/lib/modules/${KERNEL_RELEASE}/build/Makefile" ] || \
 fi
 
 make -C "$COMPAT_DIR" clean all
+
+install -D -m 0755 \
+  "$VF_MAC_HELPER" \
+  /usr/lib/udev/kubevirtci-program-virtio-vf-mac
+install -D -m 0644 \
+  "$VF_MAC_UDEV_RULE" \
+  /etc/udev/rules.d/99-kubevirtci-virtio-vf-mac.rules
+udevadm control --reload-rules
 
 install -D -m 0644 \
   "${COMPAT_DIR}/${MODULE_NAME}.ko" \
