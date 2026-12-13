@@ -7,8 +7,6 @@ import os
 from pathlib import Path
 import socket
 import subprocess
-from urllib.parse import urlencode
-from urllib.request import urlopen
 
 
 RESULT = Path("/sys/class/net/sriov0/vf_result")
@@ -19,16 +17,18 @@ VLAN_URL = "http://192.168.66.2:17401/vlan"
 def apply_request(action, arg1, arg2):
     if action == "mac":
         # Leave time for the result before the module's 30-second deadline.
-        subprocess.run(
-            ["/usr/bin/timeout", "--kill-after=2s", "25s", MAC_HELPER, arg1, arg2],
-            check=True,
-        )
+        command = [
+            "/usr/bin/timeout", "--kill-after=2s", "25s", MAC_HELPER, arg1, arg2,
+        ]
     elif action == "vlan":
-        data = urlencode({"vf": int(arg1), "vlan": int(arg2)}).encode("ascii")
-        with urlopen(VLAN_URL, data=data, timeout=5) as response:
-            response.read()
+        data = f"vf={int(arg1)}&vlan={int(arg2)}"
+        command = [
+            "/usr/bin/curl", "--fail", "--silent", "--show-error",
+            "--max-time", "5", "--output", "/dev/null", "--data", data, VLAN_URL,
+        ]
     else:
         raise ValueError(f"unsupported VF action: {action}")
+    subprocess.run(command, check=True)
 
 
 def handle_event(payload):
