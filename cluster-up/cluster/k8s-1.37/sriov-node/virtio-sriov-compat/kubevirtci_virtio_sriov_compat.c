@@ -83,6 +83,8 @@ static int request_vf_update(const char *action, const char *arg1,
 	int err;
 
 	ASSERT_RTNL();
+	if (!try_module_get(THIS_MODULE))
+		return -ENODEV;
 	/* MAC programming probes/removes a netdev, so it must acquire RTNL. */
 	rtnl_unlock();
 	mutex_lock(&vf_request_lock);
@@ -109,6 +111,7 @@ static int request_vf_update(const char *action, const char *arg1,
 	mutex_unlock(&vf_request_lock);
 	if (err)
 		netdev_err(pf_netdev, "VF %s request failed: %d\n", action, err);
+	module_put(THIS_MODULE);
 	return err;
 }
 
