@@ -12,26 +12,30 @@ virtio_driver=/sys/bus/pci/drivers/virtio-pci
 
 restore_vfio() {
 	local current_driver_path current_driver
-	current_driver_path=$(readlink -f "${vf_device}/driver" 2>/dev/null || true)
+	current_driver_path=$(readlink -e "${vf_device}/driver" 2>/dev/null || true)
 	current_driver=${current_driver_path##*/}
 	if [[ "${current_driver}" == vfio-pci ]]; then
 		return 0
 	fi
 	if [[ "${current_driver}" == virtio-pci ]]; then
-		echo "${vf_bdf}" > "${virtio_driver}/unbind"
+		echo "${vf_bdf}" > "${virtio_driver}/unbind" || return 1
 	elif [[ -n "${current_driver}" ]]; then
 		return 1
 	fi
-	echo vfio-pci > "${vf_device}/driver_override"
-	echo "${vf_bdf}" > "${vfio_driver}/bind"
-	echo > "${vf_device}/driver_override"
+	echo vfio-pci > "${vf_device}/driver_override" || return 1
+	echo "${vf_bdf}" > "${vfio_driver}/bind" || return 1
+	echo > "${vf_device}/driver_override" || return 1
+	[[ "$(readlink -e "${vf_device}/driver")" == "${vfio_driver}" ]]
 }
 
 finish() {
 	local rc=$?
 	trap - EXIT
 	set +e
-	restore_vfio || rc=1
+	if ! restore_vfio; then
+		echo "Failed to restore ${vf_bdf} to vfio-pci" >&2
+		rc=1
+	fi
 	exit "${rc}"
 }
 trap finish EXIT
