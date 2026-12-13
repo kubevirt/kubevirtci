@@ -3,10 +3,8 @@
 #include <linux/device.h>
 #include <linux/completion.h>
 #include <linux/etherdevice.h>
-#include <linux/if_arp.h>
 #include <linux/if_ether.h>
 #include <linux/if_link.h>
-#include <linux/if_vlan.h>
 #include <linux/jiffies.h>
 #include <linux/kobject.h>
 #include <linux/mutex.h>
@@ -29,9 +27,12 @@ static struct pci_dev *pf_pci_dev;
 static const struct net_device_ops *original_netdev_ops;
 static struct net_device_ops *compat_netdev_ops;
 static unsigned int vf_count;
-static u8 (*vf_macs)[ETH_ALEN];
-static bool *vf_mac_set;
-static u16 *vf_vlans;
+struct vf_state {
+	u8 mac[ETH_ALEN];
+	u16 vlan;
+};
+
+static struct vf_state *vf_states;
 /* One synchronous control request per PF; the agent runs outside udev. */
 static DEFINE_MUTEX(vf_request_lock);
 static DEFINE_SPINLOCK(vf_result_lock);
@@ -143,61 +144,37 @@ out_put:
 	return err;
 }
 
-/*
- * The emulated PF and VFs are separate virtio-net functions. The virtio-net
- * driver does not expose VF management state, but SR-IOV CNI requires a VF
- * entry to exist when it reads the PF's netlink VF list. This reports the VF
- * index and applies requested MACs through the VF's virtio_net control queue.
- *
- * CNI sends a VLAN request for each NAD. Relay it to the provider's bridge
- * controller and report the applied VLAN through netlink. CNI sets a VF's MAC
- * when requested, and the value is retained for netlink reads. Other VF
- * controls remain unsupported until an E2E test demonstrates they are needed.
- */
+static bool valid_vf(int vf)
+{
+	return vf >= 0 && vf < vf_count && vf < pci_num_vf(pf_pci_dev);
+}
+
+/* Report only controls that the agent has successfully applied. */
 static int compat_get_vf_config(struct net_device *dev, int vf,
 				struct ifla_vf_info *info)
 {
-	struct pci_dev *pdev;
-
-	if (!dev->dev.parent || !dev_is_pci(dev->dev.parent))
-		return -EOPNOTSUPP;
-
-	pdev = to_pci_dev(dev->dev.parent);
-	if (vf < 0 || vf >= vf_count || vf >= pci_num_vf(pdev))
+	if (!valid_vf(vf))
 		return -EINVAL;
-
 	info->vf = vf;
-	info->vlan = vf_vlans[vf];
+	info->vlan = vf_states[vf].vlan;
 	info->qos = 0;
 	info->vlan_proto = htons(ETH_P_8021Q);
-	if (vf_mac_set[vf])
-		ether_addr_copy(info->mac, vf_macs[vf]);
-	else
-		eth_zero_addr(info->mac);
+	ether_addr_copy(info->mac, vf_states[vf].mac);
 	return 0;
 }
 
 static int compat_set_vf_mac(struct net_device *dev, int vf, u8 *mac)
 {
-	struct pci_dev *pdev;
 	int err;
 
-	if (!dev->dev.parent || !dev_is_pci(dev->dev.parent))
-		return -EOPNOTSUPP;
-
-	pdev = to_pci_dev(dev->dev.parent);
-	if (vf < 0 || vf >= vf_count || vf >= pci_num_vf(pdev))
+	if (!valid_vf(vf))
 		return -EINVAL;
 	if (!mac || !is_valid_ether_addr(mac))
 		return -EINVAL;
-
-	err = program_vf_mac(pdev, vf, mac);
-	if (err)
-		return err;
-
-	ether_addr_copy(vf_macs[vf], mac);
-	vf_mac_set[vf] = true;
-	return 0;
+	err = program_vf_mac(pf_pci_dev, vf, mac);
+	if (!err)
+		ether_addr_copy(vf_states[vf].mac, mac);
+	return err;
 }
 
 static int compat_set_vf_vlan(struct net_device *dev, int vf, u16 vlan,
@@ -206,7 +183,7 @@ static int compat_set_vf_vlan(struct net_device *dev, int vf, u16 vlan,
 	char vf_arg[12], vlan_arg[6];
 	int err;
 
-	if (vf < 0 || vf >= vf_count || vf >= pci_num_vf(pf_pci_dev))
+	if (!valid_vf(vf))
 		return -EINVAL;
 	if (vlan > 4094 || qos != 0 || vlan_proto != htons(ETH_P_8021Q))
 		return -EOPNOTSUPP;
@@ -214,8 +191,17 @@ static int compat_set_vf_vlan(struct net_device *dev, int vf, u16 vlan,
 	snprintf(vlan_arg, sizeof(vlan_arg), "%u", vlan);
 	err = request_vf_update("vlan", vf_arg, vlan_arg, 10000);
 	if (!err)
-		vf_vlans[vf] = vlan;
+		vf_states[vf].vlan = vlan;
 	return err;
+}
+
+static void release_pf_resources(void)
+{
+	kfree(compat_netdev_ops);
+	kfree(vf_states);
+	put_device(virtio_parent);
+	pci_dev_put(pf_pci_dev);
+	dev_put(pf_netdev);
 }
 
 static int prepare_pf_netdev(void)
@@ -227,105 +213,50 @@ static int prepare_pf_netdev(void)
 	pf_netdev = dev_get_by_name(&init_net, interface_name);
 	if (!pf_netdev)
 		return -ENODEV;
-
 	virtio_dev = pf_netdev->dev.parent;
 	if (!virtio_dev || !virtio_dev->parent || !virtio_dev->bus ||
 	    strcmp(virtio_dev->bus->name, "virtio") ||
-	    !dev_is_pci(virtio_dev->parent)) {
-		dev_put(pf_netdev);
-		pf_netdev = NULL;
-		return -ENODEV;
-	}
-
+	    !dev_is_pci(virtio_dev->parent))
+		goto out_put_netdev;
 	pdev = to_pci_dev(virtio_dev->parent);
-	if (pci_num_vf(pdev) < 1) {
-		dev_put(pf_netdev);
-		pf_netdev = NULL;
-		return -ENODEV;
-	}
+	if (pci_num_vf(pdev) < 1)
+		goto out_put_netdev;
 
 	virtio_parent = get_device(virtio_dev);
 	pf_pci_dev = pci_dev_get(pdev);
 	vf_count = pci_num_vf(pdev);
-	vf_macs = kcalloc(vf_count, sizeof(*vf_macs), GFP_KERNEL);
-	vf_mac_set = kcalloc(vf_count, sizeof(*vf_mac_set), GFP_KERNEL);
-	vf_vlans = kcalloc(vf_count, sizeof(*vf_vlans), GFP_KERNEL);
-	if (!vf_macs || !vf_mac_set || !vf_vlans) {
-		kfree(vf_macs);
-		kfree(vf_mac_set);
-		kfree(vf_vlans);
-		vf_macs = NULL;
-		vf_mac_set = NULL;
-		vf_count = 0;
-		put_device(virtio_parent);
-		pci_dev_put(pf_pci_dev);
-		dev_put(pf_netdev);
-		pf_netdev = NULL;
-		return -ENOMEM;
-	}
 	original_netdev_ops = pf_netdev->netdev_ops;
+	vf_states = kcalloc(vf_count, sizeof(*vf_states), GFP_KERNEL);
 	compat_netdev_ops = kmemdup(original_netdev_ops,
-					    sizeof(*compat_netdev_ops), GFP_KERNEL);
-	if (!compat_netdev_ops) {
-		kfree(vf_macs);
-		kfree(vf_mac_set);
-		kfree(vf_vlans);
-		vf_macs = NULL;
-		vf_mac_set = NULL;
-		vf_count = 0;
-		put_device(virtio_parent);
-		pci_dev_put(pf_pci_dev);
-		dev_put(pf_netdev);
-		pf_netdev = NULL;
-		return -ENOMEM;
+				    sizeof(*compat_netdev_ops), GFP_KERNEL);
+	if (!vf_states || !compat_netdev_ops) {
+		err = -ENOMEM;
+		goto out_free;
 	}
 	compat_netdev_ops->ndo_get_vf_config = compat_get_vf_config;
 	compat_netdev_ops->ndo_set_vf_mac = compat_set_vf_mac;
 	compat_netdev_ops->ndo_set_vf_vlan = compat_set_vf_vlan;
 
-	/*
-	 * Reparent the netdev to its PCI PF. This makes the kernel expose the
-	 * conventional PF/net/<ifname> and PF/device/sriov_numvfs/virtfn* paths
-	 * consumed by SR-IOV CNI, and lets rtnetlink discover the PCI VF count.
-	 */
+	/* CNI expects PF/net/<ifname>; rtnetlink also needs the PCI VF count. */
 	err = device_move(&pf_netdev->dev, &pdev->dev, DPM_ORDER_NONE);
-	if (err) {
-		kfree(compat_netdev_ops);
-		compat_netdev_ops = NULL;
-		kfree(vf_macs);
-		kfree(vf_mac_set);
-		kfree(vf_vlans);
-		vf_macs = NULL;
-		vf_mac_set = NULL;
-		vf_count = 0;
-		put_device(virtio_parent);
-		pci_dev_put(pf_pci_dev);
-		dev_put(pf_netdev);
-		pf_netdev = NULL;
-		return err;
-	}
+	if (err)
+		goto out_free;
 	err = sysfs_create_group(&pf_netdev->dev.kobj, &compat_attr_group);
 	if (err) {
 		device_move(&pf_netdev->dev, virtio_parent, DPM_ORDER_NONE);
-		kfree(compat_netdev_ops);
-		compat_netdev_ops = NULL;
-		kfree(vf_macs);
-		kfree(vf_mac_set);
-		kfree(vf_vlans);
-		vf_macs = NULL;
-		vf_mac_set = NULL;
-		vf_count = 0;
-		put_device(virtio_parent);
-		pci_dev_put(pf_pci_dev);
-		dev_put(pf_netdev);
-		pf_netdev = NULL;
-		return err;
+		goto out_free;
 	}
-
 	pf_netdev->netdev_ops = compat_netdev_ops;
 	pr_info(DRIVER_NAME ": exposed %s under PF %s with %d VFs\n",
-		pf_netdev->name, pci_name(pdev), pci_num_vf(pdev));
+		pf_netdev->name, pci_name(pdev), vf_count);
 	return 0;
+
+out_free:
+	release_pf_resources();
+	return err;
+out_put_netdev:
+	dev_put(pf_netdev);
+	return -ENODEV;
 }
 
 static int __init virtio_sriov_compat_init(void)
@@ -354,13 +285,7 @@ static void __exit virtio_sriov_compat_exit(void)
 	rtnl_unlock();
 
 	synchronize_net();
-	kfree(compat_netdev_ops);
-	kfree(vf_macs);
-	kfree(vf_mac_set);
-	kfree(vf_vlans);
-	put_device(virtio_parent);
-	pci_dev_put(pf_pci_dev);
-	dev_put(pf_netdev);
+	release_pf_resources();
 	pr_info(DRIVER_NAME ": restored %s to its virtio parent\n",
 		interface_name);
 }
