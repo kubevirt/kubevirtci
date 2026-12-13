@@ -95,7 +95,7 @@ function sriov_components::wait_allocatable_resource() {
 
   # it is necessary to add '\' before '.' in the resource name.
   resource_name=$(echo $resource_name | sed s/\\./\\\\\./g)
-  local -r action='_kubectl get node $node -ocustom-columns=:.status.allocatable.$resource_name --no-headers | grep -w $expected_value'
+  local -r action="_kubectl get node $node -o=jsonpath='{.status.allocatable.$resource_name}' | grep -w $expected_value"
 
   if ! _retry $tries $wait_time "$action" "$wait_message"; then
     echo $error_message
