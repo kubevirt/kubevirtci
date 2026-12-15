@@ -27,7 +27,7 @@ var _ = Describe("nodes", func() {
 		BeforeEach(func() {
 			mockCtrl = gomock.NewController(GinkgoT())
 			sshClient = kubevirtcimocks.NewMockSSHClient(mockCtrl)
-			opt = NewNodesProvisioner("k8s-1.32", sshClient, false, extranics.Config{}, "", "")
+			opt = NewNodesProvisioner("k8s-1.38", sshClient, false, extranics.Config{}, "", "")
 			AddExpectCalls(sshClient)
 		})
 
@@ -46,7 +46,8 @@ var _ = Describe("nodes", func() {
 			np := NewNodesProvisioner(k8sVersion, nil, false, extranics.Config{}, "", "")
 			Expect(np.featureGatesFlag()).To(BeEquivalentTo(expectedValue))
 		},
-		Entry("should not add new fg if 1.32", "k8s-1.32", "--feature-gates=NodeSwap=true"),
+		Entry("should add NodeSwap FG until k8s-1.37", "k8s-1.37", "--feature-gates=NodeSwap=true"),
+		Entry("should not add NodeSwap FG since k8s-1.38", "k8s-1.38", ""),
 	)
 
 	When("job name does not contain version", func() {
@@ -66,7 +67,8 @@ var _ = Describe("nodes", func() {
 				np := NewNodesProvisioner("name-with-no-version", nil, false, extranics.Config{}, "", "")
 				Expect(np.featureGatesFlag()).To(BeEquivalentTo(expectedValue))
 			},
-			Entry("should not add new fg if 1.32", "k8s-1.32", "--feature-gates=NodeSwap=true"),
+			Entry("should add NodeSwap FG until k8s-1.37", "k8s-1.37", "--feature-gates=NodeSwap=true"),
+			Entry("should not add NodeSwap FG since k8s-1.38", "k8s-1.38", ""),
 		)
 	})
 })
