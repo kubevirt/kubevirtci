@@ -52,6 +52,13 @@ export KUBEVIRT_WITH_VGPU_MDEV=true
 make cluster-up
 ```
 
+To build and install the fake SR-IOV vGPU drivers on worker nodes during cluster-up:
+(This requires `KUBEVIRT_PROVIDER` `k8s-1.37` or newer)
+```
+export KUBEVIRT_WITH_VGPU_SRIOV=true
+make cluster-up
+```
+
 Optional: to use DRA path in SR-IOV setup, add this before cluster-up:
 ```
 export KUBEVIRT_USE_DRA=true
