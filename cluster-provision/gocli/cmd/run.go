@@ -504,7 +504,9 @@ func run(cmd *cobra.Command, args []string) (retErr error) {
 
 	defer func() {
 		stop <- retErr
-		<-done
+		if err := <-done; err != nil {
+			logrus.WithError(err).Warning("cluster cleanup failed")
+		}
 	}()
 
 	go func() {
@@ -846,9 +848,7 @@ func run(cmd *cobra.Command, args []string) (retErr error) {
 		hostConfig := &container.HostConfig{
 			Privileged:  true,
 			NetworkMode: container.NetworkMode("container:" + dnsmasq.ID),
-			Resources: container.Resources{
-				Devices: deviceMappings,
-			},
+			Devices:     deviceMappings,
 		}
 
 		if cephEnabled {
@@ -1152,7 +1152,7 @@ func provisionNode(sshClient libssh.Client, n *nodesconfig.NodeLinuxConfig) erro
 func waitForVMToBeUp(cli *client.Client, prefix string, nodeName string) error {
 	logContainerDiagnostics(cli, prefix, nodeName, "pre-ssh")
 	var err error
-	for x := 0; x < 5; x++ {
+	for x := range 5 {
 		err = _cmd(cli, nodeContainer(prefix, nodeName), "ssh.sh echo VM is up", "waiting for node to come up")
 		if err == nil {
 			break
@@ -1189,7 +1189,7 @@ func logContainerDiagnostics(cli *client.Client, prefix string, nodeName string,
 		`echo "--- qemu process ---" && (ps aux 2>/dev/null | grep qemu-system | grep -v grep || echo "QEMU NOT RUNNING") && ` +
 		`echo "--- oom kills ---" && (dmesg 2>/dev/null | grep -i -E 'oom|killed|out.of.memory' | tail -5 || true)`
 	cmd := fmt.Sprintf(diagCmd, nodeName, phase)
-	docker.Exec(cli, nodeContainer(prefix, nodeName), []string{"/bin/bash", "-c", cmd}, os.Stderr)
+	_, _ = docker.Exec(cli, nodeContainer(prefix, nodeName), []string{"/bin/bash", "-c", cmd}, os.Stderr)
 }
 
 func nodeNameFromIndex(x int) string {

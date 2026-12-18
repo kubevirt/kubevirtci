@@ -11,8 +11,8 @@ import (
 const documentSeparator = "---\n"
 
 func ApplyYAML(multiDocYAML []byte, client k8s.K8sDynamicClient) error {
-	yamlDocs := bytes.Split(multiDocYAML, []byte(documentSeparator))
-	for _, yamlDoc := range yamlDocs {
+	yamlDocs := bytes.SplitSeq(multiDocYAML, []byte(documentSeparator))
+	for yamlDoc := range yamlDocs {
 		if len(yamlDoc) == 0 {
 			continue
 		}
@@ -36,7 +36,7 @@ func ApplyYAML(multiDocYAML []byte, client k8s.K8sDynamicClient) error {
 func beginsInComment(doc []byte) bool {
 	const commentRune = '#'
 
-	for i := 0; i < len(doc); i++ {
+	for i := range doc {
 		if !unicode.IsSpace(rune(doc[i])) {
 			return doc[i] == commentRune
 		}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -212,8 +213,8 @@ func processChanges(rulesDB map[string][]string, targets []string, changes strin
 	printSection("Changed files")
 
 	errorFound := false
-	files := strings.Split(changes, "\n")
-	for _, nameStatus := range files {
+	files := strings.SplitSeq(changes, "\n")
+	for nameStatus := range files {
 		if nameStatus == "" {
 			break
 		}
@@ -519,12 +520,7 @@ func printRulesDB(rulesDB map[string][]string) {
 }
 
 func isTargetValid(target string, targets []string) bool {
-	for _, t := range targets {
-		if t == target {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(targets, target)
 }
 
 func excludeTarget(target string, targets []string) []string {

@@ -43,8 +43,8 @@ func (o *cdiOpt) Exec() error {
 	}
 
 	for _, manifest := range [][]byte{operator, cr} {
-		yamlDocs := bytes.Split(manifest, []byte("---\n"))
-		for _, yamlDoc := range yamlDocs {
+		yamlDocs := bytes.SplitSeq(manifest, []byte("---\n"))
+		for yamlDoc := range yamlDocs {
 			if len(yamlDoc) == 0 {
 				continue
 			}

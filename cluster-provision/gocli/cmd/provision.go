@@ -159,7 +159,9 @@ func provisionCluster(cmd *cobra.Command, args []string) (retErr error) {
 
 	defer func() {
 		stop <- retErr
-		<-done
+		if err := <-done; err != nil {
+			logrus.WithError(err).Warning("cluster cleanup failed")
+		}
 	}()
 
 	go func() {

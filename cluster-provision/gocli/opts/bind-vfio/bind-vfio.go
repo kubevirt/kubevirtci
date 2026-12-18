@@ -25,7 +25,7 @@ func (o *bindVfioOpt) Exec() error {
 		return err
 	}
 
-	pciDevId := strings.Split(addr, " ")[0]
+	pciDevId, _, _ := strings.Cut(addr, " ")
 
 	devSysfsPath := "/sys/bus/pci/devices/" + pciDevId
 	driverPath := devSysfsPath + "/driver"
