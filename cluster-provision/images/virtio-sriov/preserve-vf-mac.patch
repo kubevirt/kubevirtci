@@ -1,0 +1,24 @@
+diff --git a/hw/net/virtio-net.c b/hw/net/virtio-net.c
+index 6b5b5da..c91cf2d 100644
+--- a/hw/net/virtio-net.c
++++ b/hw/net/virtio-net.c
+@@ -4043,3 +4043,6 @@ static void virtio_net_reset(VirtIODevice *vdev)
+     memset(n->mac_table.macs, 0, MAC_TABLE_ENTRIES * ETH_ALEN);
+-    memcpy(&n->mac[0], &n->nic->conf->macaddr, sizeof(n->mac));
++    /* Preserve the PF-programmed MAC on emulated SR-IOV VFs across a reset. */
++    if (!n->sriov_vf) {
++        memcpy(&n->mac[0], &n->nic->conf->macaddr, sizeof(n->mac));
++    }
+     qemu_format_nic_info_str(qemu_get_queue(n->nic), n->mac);
+@@ -4181,2 +4184,3 @@ static const Property virtio_net_properties[] = {
+     DEFINE_PROP_BOOL("failover", VirtIONet, failover, false),
++    DEFINE_PROP_BOOL("sriov-vf", VirtIONet, sriov_vf, false),
+     DEFINE_PROP_BIT64("guest_uso4", VirtIONet, host_features,
+diff --git a/include/hw/virtio/virtio-net.h b/include/hw/virtio/virtio-net.h
+index 73fdefc..f31a26c 100644
+--- a/include/hw/virtio/virtio-net.h
++++ b/include/hw/virtio/virtio-net.h
+@@ -221,2 +221,3 @@ struct VirtIONet {
+     bool mtu_bypass_backend;
++    bool sriov_vf;
+     /* primary failover device is hidden*/

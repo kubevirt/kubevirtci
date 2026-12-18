@@ -51,7 +51,7 @@ fi
 
 function create_sriov_udev_rule() {
     cat > /etc/udev/rules.d/99-kubevirtci-sriov-net.rules <<'EOF'
-ACTION=="add", SUBSYSTEM=="net", DRIVERS=="igb", NAME="sriov0"
+ACTION=="add", SUBSYSTEM=="net", ATTR{address}=="52:55:00:d1:57:*", NAME="sriov0"
 EOF
 }
 

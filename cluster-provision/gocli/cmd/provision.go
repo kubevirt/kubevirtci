@@ -223,7 +223,7 @@ func provisionCluster(cmd *cobra.Command, args []string) (retErr error) {
 		Image: base,
 		Env: append([]string{
 			fmt.Sprintf("NODE_NUM=%s", nodeNum),
-		}, utils.ForwardEnv("PROW_JOB_ID", "CI")...),
+		}, utils.ForwardEnv("PROW_JOB_ID", "CI", "VFS_COUNT")...),
 		Volumes: map[string]struct{}{
 			"/var/run/disk":     {},
 			"/var/lib/registry": {},

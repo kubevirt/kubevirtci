@@ -40,10 +40,10 @@ func DNSMasq(cli *client.Client, ctx context.Context, options *DNSMasqOptions) (
 	// Start dnsmasq
 	dnsmasq, err := cli.ContainerCreate(ctx, &container.Config{
 		Image: options.ClusterImage,
-		Env: []string{
+		Env: append([]string{
 			fmt.Sprintf("NUM_NODES=%d", options.NodeCount),
 			fmt.Sprintf("NUM_SECONDARY_NICS=%d", options.SecondaryNicsCount),
-		},
+		}, utils.ForwardEnv("VFS_COUNT")...),
 		Cmd: []string{"/bin/bash", "-c", "/dnsmasq.sh"},
 		ExposedPorts: nat.PortSet{
 			utils.TCPPortOrDie(utils.PortSSH):                  {},
