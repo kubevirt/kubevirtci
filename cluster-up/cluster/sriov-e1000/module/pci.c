@@ -162,9 +162,12 @@ static int __init tn_init(void)
 	err = tn_pf_register();
 	if (err)
 		return err;
-	err = pci_register_driver(&pf_driver);
+	err = tn_vfio_register();
 	if (err)
 		goto err_pf;
+	err = pci_register_driver(&pf_driver);
+	if (err)
+		goto err_vfio;
 	bridge = pci_alloc_host_bridge(0);
 	if (!bridge) {
 		err = -ENOMEM;
@@ -196,6 +199,8 @@ static int __init tn_init(void)
 	pci_remove_root_bus(tn_bus);
 err_driver:
 	pci_unregister_driver(&pf_driver);
+err_vfio:
+	tn_vfio_unregister();
 err_pf:
 	tn_pf_unregister();
 	return err;
@@ -208,6 +213,7 @@ static void __exit tn_exit(void)
 	pci_remove_root_bus(tn_bus);
 	pci_unlock_rescan_remove();
 	pci_unregister_driver(&pf_driver);
+	tn_vfio_unregister();
 	tn_pf_unregister();
 }
 

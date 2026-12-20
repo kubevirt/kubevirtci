@@ -5,10 +5,34 @@ neither a patched kernel nor a patched QEMU. The private PCI domain is `facb`,
 separate from the existing fake GPU domain. Host PCI IDs are synthetic
 `e1a5:1000` (PF) and `e1a5:100e` (VF).
 
-The foundation exposes a PF netdev named `sriov0`, a real PCI SR-IOV capability,
-and MAC, VLAN and link-state netlink controls. VFs are created through the
-standard `sriov_numvfs` attribute. At this stage the module does not implement
-guest networking and is not installed by cluster-up.
+The module exposes a PF netdev named `sriov0`, a PCI SR-IOV capability, and
+MAC, VLAN and link-state netlink controls. VFs are created through the standard
+`sriov_numvfs` attribute. Each VF has a software VFIO endpoint presenting
+`8086:100e` to its guest, so an unmodified Linux `e1000` driver can use it.
+There is no QEMU e1000 device in this path: stock QEMU uses `vfio-pci`.
+
+VFIO supplies emulated-IOMMU groups and checked software DMA through
+`vfio_dma_rw()`. A fake hardware IOMMU is unnecessary. The backend never maps
+arbitrary host physical memory. MMIO and port I/O accesses are trapped through
+VFIO; INTx notifications use eventfd, including automatic masking and unmask
+notifications. Administrative MACs live in the PF policy and initialize the
+VF EEPROM and receive address on every reset or reassignment.
+
+The module switches Ethernet frames between VFs on the same node. A VF's
+administrative VLAN selects its isolated switching domain; guests see untagged
+access ports. Guest tag injection on an administrative VLAN is rejected. This
+is sufficient for the same-node connectivity cases in KubeVirt's SR-IOV suite.
+There is currently no inter-node uplink, jumbo-frame support or hardware
+acceleration. Migration must use KubeVirt's device detach/reattach flow, not
+VFIO device-state migration. The PF netdev is a control endpoint, not an uplink.
+
+The software backend registers the PCI driver name `vfio-pci` because the
+provider's unmodified SR-IOV CNI/device plugin recognize that exact name. It
+only binds the synthetic IDs in domain `facb`. It cannot coexist with a loaded
+native `vfio_pci` driver; registration fails rather than replacing that driver.
+Use dedicated software-SR-IOV test nodes, without physical VFIO devices.
+
+At this stage the module is independent of cluster-up installation.
 
 Build against the node's exact kernel development tree:
 
@@ -19,6 +43,15 @@ make -C module KDIR=/lib/modules/$(uname -r)/build
 The initial target is the k8s-1.37 CentOS Stream 10 node kernel (6.12 with
 distribution backports). Available local kernel headers can provide an
 additional compilation check, but cannot establish node interoperability.
+
+## Validation
+
+Local smoke-test scaffolding is kept in an ignored private directory rather
+than shipped with the provider. It covers VFIO mappings, descriptor completion,
+interrupt delivery, EEPROM checksums, active-assignment guards and reset/close.
+Nested-KVM checks use the distribution's unmodified e1000 driver to exercise
+MAC persistence, bidirectional traffic, same-VLAN connectivity and isolation.
+These checks do not replace KubeVirt's selected SR-IOV e2e tests.
 
 ## Licensing
 
