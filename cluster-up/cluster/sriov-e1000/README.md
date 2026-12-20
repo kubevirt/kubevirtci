@@ -18,6 +18,12 @@ VFIO; INTx notifications use eventfd, including automatic masking and unmask
 notifications. Administrative MACs live in the PF policy and initialize the
 VF EEPROM and receive address on every reset or reassignment.
 
+Emulated IOMMU groups are named `kubevirtci-e1000`. VFIO's generic allocator
+otherwise names them `vfio-noiommu`, which causes the SR-IOV device plugin to
+select a nonexistent `/dev/vfio/noiommu-N` host path. The explicit name retains
+VFIO's emulated-IOMMU semantics and lets the unmodified plugin mount the actual
+`/dev/vfio/N` device into the launcher pod.
+
 The module switches Ethernet frames between VFs on the same node. A VF's
 administrative VLAN selects its isolated switching domain; guests see untagged
 access ports. Guest tag injection on an administrative VLAN is rejected. This

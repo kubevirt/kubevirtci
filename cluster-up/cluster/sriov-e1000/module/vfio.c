@@ -376,6 +376,7 @@ static const struct vfio_device_ops vf_ops = {
 static int probe_vf(struct pci_dev *pdev, const struct pci_device_id *id)
 {
 	struct tn_vf *vf;
+	struct iommu_group *group;
 	int err;
 
 	if (pci_domain_nr(pdev->bus) != TN_DOMAIN || !pdev->is_virtfn)
@@ -389,11 +390,29 @@ static int probe_vf(struct pci_dev *pdev, const struct pci_device_id *id)
 		vfio_put_device(&vf->vdev);
 		return err;
 	}
+	/* VFIO's generic emulated-group allocator uses the name vfio-noiommu.
+	 * The SR-IOV device plugin interprets that name as unsafe physical VFIO
+	 * and invents /dev/vfio/noiommu-N, although emulated groups use /dev/vfio/N.
+	 * Name the group accurately; VFIO's emulated-IOMMU type is unchanged.
+	 */
+	group = iommu_group_get(&pdev->dev);
+	if (!group) {
+		err = -ENODEV;
+		goto err_unregister;
+	}
+	err = iommu_group_set_name(group, "kubevirtci-e1000");
+	iommu_group_put(group);
+	if (err)
+		goto err_unregister;
 	mutex_lock(&tn_lock);
 	tn_vfs[vf->index] = vf;
 	mutex_unlock(&tn_lock);
 	pci_set_drvdata(pdev, vf);
 	return 0;
+err_unregister:
+	vfio_unregister_group_dev(&vf->vdev);
+	vfio_put_device(&vf->vdev);
+	return err;
 }
 
 static void remove_vf(struct pci_dev *pdev)
