@@ -64,12 +64,6 @@ if [ ! -f "/tmp/pre-pull-images" ]; then
     exit 1
 fi
 
-function create_sriov_udev_rule() {
-    cat > /etc/udev/rules.d/99-kubevirtci-sriov-net.rules <<'EOF'
-ACTION=="add", SUBSYSTEM=="net", DRIVERS=="igb", NAME="sriov0"
-EOF
-}
-
 function pull_container_retry() {
     retry=0
     maxRetries=5
@@ -116,7 +110,6 @@ EOF
 
 systemctl enable --now crio
 
-create_sriov_udev_rule
 
 packages_version=$(getKubernetesClosestStableVersion)
 # Add Kubernetes release repository:

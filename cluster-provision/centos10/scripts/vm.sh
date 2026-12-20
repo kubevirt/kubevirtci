@@ -95,12 +95,6 @@ until ip link show tap${n}; do
   sleep 0.1
 done
 
-sleep 0.1
-until ip link show tap-sriov${n}; do
-  echo "Waiting for tap-sriov${n} to become ready"
-  sleep 0.1
-done
-
 ROOTLESS=0
 if [ -f /run/.containerenv ]; then
   ROOTLESS=$(sed -n 's/^rootless=//p' /run/.containerenv)
@@ -218,7 +212,6 @@ fi
 root_partition="$(detect_root_partition)"
 
 numa_arg=""
-sriov_pxb_numa_arg=""
 secondary_nic_pxb_args=""
 host_arch="$(uname -m)"
 if [ "${host_arch}" != "s390x" ] && [ "${NUMA}" != 0 ]; then
@@ -237,7 +230,6 @@ if [ "${host_arch}" != "s390x" ] && [ "${NUMA}" != 0 ]; then
         numa_arg+=" -numa node,nodeid=${node_id},memdev=m${node_id},cpus=${node_first_cpu}-${node_last_cpu}"
         node_first_cpu=$((node_last_cpu + 1))
     done
-    sriov_pxb_numa_arg=",numa_node=0"
     for node_id in $(seq 0 $((NUMA - 1))); do
         # Leave enough room for the downstream buses allocated under each NUMA bridge.
         secondary_nic_pxb_args+=" -device pxb-pcie,id=secondarypxb${node_id},bus=pcie.0,bus_nr=$((160 + (node_id * 32))),numa_node=${node_id}"
@@ -273,11 +265,7 @@ else
     ${BLOCK_DEV:+ -device virtio-blk-pci,drive=extdisk,bus=pcie.0} \
     -device virtio-net-pci,netdev=network0,mac=52:55:00:d1:55:${n},bus=pcie.0 \
     -netdev tap,id=network0,ifname=tap${n},script=no,downscript=no \
-    -device pxb-pcie,id=sriovpxb,bus=pcie.0,bus_nr=128${sriov_pxb_numa_arg} \
     ${secondary_nic_pxb_args} \
-    -device pcie-root-port,id=sriovrp,slot=3,chassis=3,bus=sriovpxb \
-    -device igb,id=igb0,bus=sriovrp,netdev=sriovnet0,mac=52:55:00:d1:57:${n} \
-    -netdev tap,id=sriovnet0,ifname=tap-sriov${n},script=no,downscript=no \
     -device virtio-rng-pci,bus=pcie.0 \
     -initrd /initrd.img \
     -kernel /vmlinuz \

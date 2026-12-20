@@ -14,9 +14,6 @@ write_files:
     - path: /etc/modules-load.d/i40e.conf
       content: |
         i40e
-    - path: /etc/modules-load.d/igb.conf
-      content: |
-        igb
     - path: /etc/systemd/system/wait-for-cloud-init.service
       owner: root:root
       permissions: '0755'
