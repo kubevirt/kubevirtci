@@ -3,7 +3,7 @@
 set -xe
 
 SCRIPT_PATH=$(dirname "$(realpath "$0")")
-CONFIGURE_VFS_SCRIPT_PATH="$SCRIPT_PATH/sriov-node/configure_vfs.sh"
+SOFTWARE_SRIOV_DIR="$SCRIPT_PATH/../sriov-e1000"
 
 # These are expected to be exported by cluster-up/hack/common.sh.
 : "${KUBEVIRTCI_CONFIG_PATH:?FATAL: missing KUBEVIRTCI_CONFIG_PATH}"
@@ -19,9 +19,12 @@ SRIOV_NODE_LABEL="$SRIOV_NODE_LABEL_KEY=$SRIOV_NODE_LABEL_VALUE"
 SRIOVDP_RESOURCE_PREFIX="kubevirt.io"
 SRIOVDP_RESOURCE_NAME="sriov_net"
 VFS_DRIVER="vfio-pci"
-VFS_DRIVER_KMODULE="vfio_pci"
 VFS_COUNT="${VFS_COUNT:-7}"
 KUBEVIRT_USE_DRA=${KUBEVIRT_USE_DRA:-false}
+if [[ ! $VFS_COUNT =~ ^[1-7]$ ]]; then
+  echo "FATAL: software SR-IOV requires VFS_COUNT between 1 and 7" >&2
+  exit 1
+fi
 
 # Source SR-IOV components deployment functions
 source "${SCRIPT_PATH}/sriov-components/sriov_components.sh"
@@ -39,14 +42,14 @@ function configure_node_vfs() {
 
   echo "===== Configuring SR-IOV on $node_name ====="
 
-  # Copy configure script to node using base64 encoding
-  echo "Copying configure_vfs.sh to $node_name..."
-  local encoded_script=$(base64 -w 0 "$CONFIGURE_VFS_SCRIPT_PATH")
-  ssh_to_node "$node_name" "echo '$encoded_script' | base64 -d > /tmp/configure_vfs.sh && chmod +x /tmp/configure_vfs.sh"
-
-  # Run configure script on node
-  echo "Running VF configuration on $node_name..."
-  ssh_to_node "$node_name" "sudo DRIVER=$VFS_DRIVER DRIVER_KMODULE=$VFS_DRIVER_KMODULE VFS_COUNT=$VFS_COUNT bash /tmp/configure_vfs.sh"
+  local encoded_sources
+  set +x
+  encoded_sources=$(tar -C "$SOFTWARE_SRIOV_DIR" -czf - \
+    install.sh setup_vfs.sh module/Makefile module/testnic.h \
+    module/pci.c module/pf.c module/vfio.c module/e1000.c | base64 -w 0)
+  ssh_to_node "$node_name" "set -o pipefail; mkdir -p /tmp/kubevirtci-e1000 && printf '%s' '$encoded_sources' | base64 -d | tar xzf - -C /tmp/kubevirtci-e1000"
+  set -x
+  ssh_to_node "$node_name" "sudo VFS_COUNT=$VFS_COUNT bash /tmp/kubevirtci-e1000/install.sh"
 
   # Label the node
   _kubectl label node "$node_name" "$SRIOV_NODE_LABEL" --overwrite

@@ -32,7 +32,35 @@ only binds the synthetic IDs in domain `facb`. It cannot coexist with a loaded
 native `vfio_pci` driver; registration fails rather than replacing that driver.
 Use dedicated software-SR-IOV test nodes, without physical VFIO devices.
 
-At this stage the module is independent of cluster-up installation.
+## Cluster installation
+
+`KUBEVIRT_WITH_SRIOV=true` installs this module on worker nodes through the
+k8s-1.35, k8s-1.36 and k8s-1.37 provider setup scripts. The initial validated
+build target is CentOS Stream 10 / k8s-1.37. Older kernel APIs require their own
+compilation/runtime validation. Each node needs development headers matching
+its exact running kernel; the installer does not upgrade that kernel.
+
+Use a fresh provider image built with this branch's `vm.sh` and `dnsmasq.sh`.
+Existing images contain the retired emulated PF, whose `sriov0` would conflict
+with the new module. Updating the two provider scripts in a derivative image
+is enough to remove that QEMU topology; no QEMU binary rebuild is needed:
+
+```Dockerfile
+FROM quay.io/kubevirtci/k8s-1.37:YOUR_BASE_TAG
+COPY cluster-provision/centos10/scripts/vm.sh /vm.sh
+COPY cluster-provision/centos10/scripts/dnsmasq.sh /dnsmasq.sh
+```
+
+Build from the repository root, select the resulting provider image through
+the usual kubevirtci image settings, then start the cluster with
+`KUBEVIRT_WITH_SRIOV=true`. Published guest disks can retain an unused old
+udev naming rule; without the retired PCI device it has nothing to rename.
+
+`install.sh` builds and installs the module, configures native-driver exclusion,
+and enables `kubevirtci-e1000.service`. The service creates and verifies VFs on
+boot, before kubelet. The installer refuses to replace an already loaded build
+or reset a conflicting PF. Updating the module requires a fresh node. The
+device plugin and CNI keep their existing `vfio-pci` and `sriov0` selectors.
 
 Build against the node's exact kernel development tree:
 

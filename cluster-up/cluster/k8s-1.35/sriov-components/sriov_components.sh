@@ -83,26 +83,22 @@ function sriov_components::wait_pods_ready() {
 }
 
 function sriov_components::wait_allocatable_resource() {
-  local -r node=$1
+  local node=$1
   local resource_name=$2
-  local -r expected_value=$3
+  local expected_value=$3
+  local resource_key=${resource_name//./\\.}
+  local actual attempt
 
-  local -r tries=48
-  local -r wait_time=10
-
-  local -r wait_message="wait for $node node to have allocatable resource: $resource_name: $expected_value"
-  local -r error_message="node $node doesnt have allocatable resource $resource_name:$expected_value"
-
-  # it is necessary to add '\' before '.' in the resource name.
-  resource_name=$(echo $resource_name | sed s/\\./\\\\\./g)
-  local -r action='_kubectl get node $node -ocustom-columns=:.status.allocatable.$resource_name --no-headers | grep -w $expected_value'
-
-  if ! _retry $tries $wait_time "$action" "$wait_message"; then
-    echo $error_message
-    return 1
-  fi
-
-  return 0
+  for ((attempt = 1; attempt <= 48; attempt++)); do
+    if actual=$(_kubectl get node "$node" -o "jsonpath={.status.allocatable.$resource_key}") &&
+        [[ "$actual" == "$expected_value" ]]; then
+      return 0
+    fi
+    echo "[$attempt/48] Waiting for $node to advertise $resource_name=$expected_value (found: $actual)"
+    sleep 10
+  done
+  echo "FATAL: $node did not advertise $resource_name=$expected_value" >&2
+  return 1
 }
 
 function sriov_components::deploy() {

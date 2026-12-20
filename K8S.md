@@ -34,16 +34,24 @@ Note:
 Interfaces that are neither listed in KUBEVIRT_SECONDARY_IFACES_TO_BRIDGE nor in KUBEVIRT_SECONDARY_IFACES_TO_IP will remain
 unconfigured.
 
-Prepare the cluster for the emulated SR-IOV, with device plugin:
-(This requires `KUBEVIRT_PROVIDER` `k8s-1.35` or newer)
+Prepare the cluster for software SR-IOV, with device plugin:
+(x86_64 only; use a provider rebuilt from this branch and matching kernel-devel)
 ```
-export KUBEVIRT_PROVIDER=k8s-1.36
+export KUBEVIRT_PROVIDER=k8s-1.37
 export KUBEVIRT_WITH_CNAO=true
 export KUBEVIRT_WITH_SRIOV=true
 make cluster-up
 ```
-When enabled, cluster-up will install Multus CNI and configure each cluster node QEMU instance
-to use emulated SR-IOV Physical Function (PF), and create Virtual Functions (VF).
+When enabled, cluster-up installs Multus CNI, builds the out-of-tree software
+SR-IOV module against each worker's running kernel, and creates seven VFs by
+default (`VFS_COUNT=1..7`). Stock QEMU assigns them through VFIO; the VMI uses
+its existing e1000 driver. No kernel, QEMU or guest-driver patch is needed.
+The module exposes `sriov0`, owns VF MAC/VLAN policy, and switches traffic
+between same-node VFs. It does not provide inter-node SR-IOV connectivity.
+Dedicated software-SR-IOV nodes are required: the module owns the `vfio-pci`
+driver name and cannot share a node with the native driver. See the
+[module documentation](cluster-up/cluster/sriov-e1000/README.md) for standalone
+validation and provider-image preparation.
 
 To build and install the fake vGPU mediated-device driver on worker nodes during cluster-up:
 (This requires `KUBEVIRT_PROVIDER` `k8s-1.37` or newer)
