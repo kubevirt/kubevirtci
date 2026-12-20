@@ -5,7 +5,11 @@
 #include <linux/etherdevice.h>
 #include <linux/mutex.h>
 #include <linux/pci.h>
+#if __has_include(<linux/unaligned.h>)
 #include <linux/unaligned.h>
+#else
+#include <asm/unaligned.h>
+#endif
 #include <linux/eventfd.h>
 #include <linux/vfio.h>
 #include <linux/workqueue.h>

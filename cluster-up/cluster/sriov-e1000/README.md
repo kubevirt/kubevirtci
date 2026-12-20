@@ -36,8 +36,9 @@ Use dedicated software-SR-IOV test nodes, without physical VFIO devices.
 
 `KUBEVIRT_WITH_SRIOV=true` installs this module on worker nodes through the
 k8s-1.35, k8s-1.36 and k8s-1.37 provider setup scripts. The initial validated
-build target is CentOS Stream 10 / k8s-1.37. Older kernel APIs require their own
-compilation/runtime validation. Each node needs development headers matching
+runtime target is CentOS Stream 10 / k8s-1.37. Compilation has also been checked
+with CentOS Stream 9's backported 5.14 headers, as used by k8s-1.35/1.36;
+those providers still need runtime validation. Each node needs development headers matching
 its exact running kernel; the installer does not upgrade that kernel.
 
 Use a fresh provider image built with this branch's `vm.sh` and `dnsmasq.sh`.
