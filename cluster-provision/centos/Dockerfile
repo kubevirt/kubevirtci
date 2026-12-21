@@ -5,6 +5,8 @@ ARG BUILDARCH=x86_64
 RUN dnf -y install epel-release
 
 RUN dnf -y install \
+  --setopt=install_weak_deps='false' \
+  --setopt=tsflags='nodocs' \
   bind-utils \
   dnsmasq \
   guestfs-tools \

@@ -36,9 +36,15 @@ IMAGE_REGISTRY='quay.io'
 IMAGE_NAMESPACE='kubevirtci'
 IMAGE_NAME=${IMAGE_REGISTRY}/${IMAGE_NAMESPACE}/centos${CENTOS_VERSION}
 
+case "${CRI_BIN}" in
+  buildah|podman) SQUASH_ARGS=(--squash);;
+  *) SQUASH_ARGS=();;
+esac
+
 ${CRI_BIN} build \
   --build-arg=BUILDARCH="${BUILDARCH}" \
   --build-arg=CENTOS_BUILD="${CENTOS_BUILD}" \
   --build-arg=CENTOS_VERSION="${CENTOS_VERSION}" \
+  "${SQUASH_ARGS[@]}" \
   --tag="${IMAGE_NAME}" \
   "$@" "${SCRIPT_DIR}"
