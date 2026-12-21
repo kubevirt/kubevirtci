@@ -32,7 +32,7 @@ spec:
       serviceAccount: network-resources-injector-sa
       containers:
       - name: webhook-server
-        image: ghcr.io/k8snetworkplumbingwg/network-resources-injector:239ce933a74cfcc0843dd64e514a4b72146634d7
+        image: ghcr.io/k8snetworkplumbingwg/network-resources-injector:v1.11.0
         imagePullPolicy: Always
         command:
         - webhook
@@ -42,6 +42,10 @@ spec:
         - -tls-private-key-file=/etc/tls/tls.key
         - -tls-cert-file=/etc/tls/tls.crt
         - -health-check-port=8444
+        # Optional TLS hardening flags:
+        # - -tls-min-version=VersionTLS13
+        # - -tls-cipher-suites=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+        # - -tls-curve-preferences=29,23,24
         - -logtostderr
         - -v=2
         - -insecure
@@ -91,7 +95,7 @@ spec:
           timeoutSeconds: 1
       initContainers:
       - name: installer
-        image: ghcr.io/k8snetworkplumbingwg/network-resources-injector:239ce933a74cfcc0843dd64e514a4b72146634d7
+        image: ghcr.io/k8snetworkplumbingwg/network-resources-injector:v1.11.0
         imagePullPolicy: Always
         command:
         - installer
