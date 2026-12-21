@@ -63,7 +63,7 @@ function build_gocli() {
 function build_centos_base_image_with_deps() {
   local k8s_provider
 
-  (cd cluster-provision/centos${CENTOS_VERSION} && ./build.sh)
+  (cd cluster-provision/centos && export CENTOS_VERSION && ./build.sh)
   k8s_provider=$(
     grep -Fl "centos${CENTOS_VERSION}" cluster-provision/k8s/*/base \
       | xargs dirname | sort -V | tail -n 1

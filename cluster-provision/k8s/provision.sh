@@ -11,17 +11,6 @@ BYPASS_PMAN_CHANGE_CHECK=${BYPASS_PMAN_CHANGE_CHECK:-false}
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 provision_dir="$(basename "$(pwd)")"
-base_from_file="$(cat base | tr -d '\n')"
-
-PROVISION_CENTOS_VERSION="${PROVISION_CENTOS_VERSION-}"
-if [[ "$PROVISION_CENTOS_VERSION" == "10" ]]; then
-  base="centos10"
-elif [[ "$PROVISION_CENTOS_VERSION" == "9" ]]; then
-  base="centos9"
-else
-  base="$base_from_file"
-fi
-export base
 
 cd $DIR
 
@@ -37,10 +26,18 @@ if [[ $BYPASS_PMAN_CHANGE_CHECK == false ]]; then
   fi
 fi
 
-export KUBEVIRT_CGROUPV2="${CGROUPV2}"
-if [[ $PHASES =~ linux.* ]]; then
-  (cd ../${base} && ./build.sh)
+LINUX_PHASE_REGEX='\<linux\>'
+if [[ "${PHASES}" =~ ${LINUX_PHASE_REGEX} ]]; then
+  if [[ -n "${PROVISION_CENTOS_VERSION-}" ]]; then
+    CENTOS_VERSION="${PROVISION_CENTOS_VERSION}"
+  else
+    CENTOS_VERSION="$(cat "${provision_dir}"/base)"
+  fi
+
+  (cd ../centos && export CENTOS_VERSION && ./build.sh)
 fi
+
+export KUBEVIRT_CGROUPV2="${CGROUPV2}"
 
 SLIM_MODE=""
 if ${SLIM}; then
