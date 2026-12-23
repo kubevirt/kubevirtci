@@ -106,4 +106,14 @@ runcmd:
       sudo dracut -f --regenerate-all
       sudo zipl
     fi
+  # Export the running kernel with a portable initramfs, rather than the
+  # host-only initramfs tied to the builder's devices and kernel command line.
+  # Keep these separate from the firmware boot artifacts (including zipl).
+  - |
+    sudo mkdir -p /boot/kernel-boot
+    sudo cp /boot/vmlinuz-$(uname -r) /boot/kernel-boot/vmlinuz
+    sudo dracut --force --no-hostonly --no-hostonly-cmdline /boot/kernel-boot/initramfs "$(uname -r)"
+  # Discard freed blocks so the qcow2 stays sparse. Replaces
+  # virt-sparsify zeroing, which fails on the btrfs root of Fedora 45+.
+  - sudo fstrim -av
   - sudo shutdown
