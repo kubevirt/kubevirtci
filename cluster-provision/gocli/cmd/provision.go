@@ -314,6 +314,13 @@ func provisionCluster(cmd *cobra.Command, args []string) (retErr error) {
 		}
 	}
 
+	// Remove the ~4 GiB libguestfs appliance cache left by vm.sh; the commit
+	// below would otherwise capture it, duplicating the base image's copy.
+	err = _cmd(cli, nodeContainer(prefix, nodeName), "rm -rf /var/tmp/.guestfs-* /tmp/.guestfs-*", "removing libguestfs appliance cache")
+	if err != nil {
+		return err
+	}
+
 	err = _cmd(cli, nodeContainer(prefix, nodeName), "rm /ssh_ready", "removing the ssh_ready mark")
 	if err != nil {
 		return err
