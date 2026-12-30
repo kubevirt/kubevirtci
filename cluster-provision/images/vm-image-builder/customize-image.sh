@@ -82,7 +82,7 @@ virt-install \
   --memory 2048 \
   --vcpus 2 \
   --name $DOMAIN_NAME \
-  --disk "${SOURCE_IMAGE_PATH}",device=disk \
+  --disk "${SOURCE_IMAGE_PATH}",device=disk,discard=unmap \
   --disk "${CLOUD_INIT_ISO}",device=cdrom \
   --os-variant "${OS_VARIANT}" \
   --graphics none \
@@ -104,5 +104,7 @@ virt-sysprep -d $DOMAIN_NAME --operations machine-id,bash-history,logfiles,tmp-f
 # Remove VM
 undefine_vm "${DOMAIN_NAME}"
 
-# Convert image, sparsify and compress
-virt-sparsify --compress "${SOURCE_IMAGE_PATH}" "${CUSTOMIZE_IMAGE_PATH}"
+# Convert, sparsify and compress. fstrim in the guest discards freed blocks
+# (see cloud-config), so a plain convert keeps the image sparse. virt-sparsify
+# is not usable since Fedora 45: its zero_free_space fails on btrfs roots.
+qemu-img convert -c -O qcow2 -o compression_type=zstd "${SOURCE_IMAGE_PATH}" "${CUSTOMIZE_IMAGE_PATH}"

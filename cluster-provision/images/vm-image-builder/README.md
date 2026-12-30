@@ -172,6 +172,21 @@ container image.
 
 Prerequisites: see the [Prerequisites](#prerequisites) section above.
 
+The Fedora container also includes `/boot/vmlinuz` and `/boot/initramfs` for
+direct kernel boot. Both come from the customized disk; the initramfs is built
+without host-only configuration. Use the same image for the container disk and
+`spec.domain.firmware.kernelBoot.container`, with `kernelPath: /boot/vmlinuz`,
+`initrdPath: /boot/initramfs`, and kernel arguments
+`root=LABEL=fedora rootflags=subvol=root ro net.ifnames=0 biosdevname=0`.
+Add `console=ttyS0` on amd64, `console=ttyAMA0` on arm64, or
+`console=ttysclp0` on s390x. This mounts the Fedora 45 btrfs root subvolume
+without depending on a build-specific UUID. Firmware boot remains available.
+
+Recipes can optionally provide an executable `export-container-files.sh`. It
+receives the customized disk path and a directory whose contents are added to
+the container root with UID/GID 107. The Fedora recipe uses `virt-copy-out`
+from `libguestfs-tools-c` to export its boot files.
+
 ### 3. Merge the recipe change
 
 Once the PR is merged to `main`, the `publish-fedora-with-test-tooling`

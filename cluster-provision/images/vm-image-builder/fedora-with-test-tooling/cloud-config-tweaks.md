@@ -38,3 +38,10 @@
 
 - **Architecture-specific boot safety**
   - On `s390x`, regenerate initramfs and boot artifacts - this fixes boot panics.
+
+- **Direct kernel boot**
+  - Copy the running kernel and generate a portable initramfs without host-only configuration.
+  - Export these as `/boot/vmlinuz` and `/boot/initramfs` in the container alongside the matching guest disk.
+
+- **Image sparsity**
+  - Trim freed guest blocks before shutdown so image conversion preserves sparsity on Fedora 45's btrfs root.

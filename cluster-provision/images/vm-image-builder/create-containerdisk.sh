@@ -59,6 +59,14 @@ function build_container() {
     local -r arch=$3
     local -r image_name=$4
 
+    # Recipes may export additional files from the customized disk, for example
+    # a matching kernel and initramfs for direct kernel boot.
+    mkdir -p "${build_directory}/container-root"
+    if [[ -x "${SCRIPT_PATH}/${image_name}/export-container-files.sh" ]]; then
+        "${SCRIPT_PATH}/${image_name}/export-container-files.sh" \
+            "${build_directory}/${new_vm_image_name}" "${build_directory}/container-root"
+    fi
+
     if [[ $arch = $(go_style_local_arch) ]]; then
         podman_build="podman build . -t ${image_name}:${arch}"
     else
@@ -67,6 +75,7 @@ function build_container() {
     $podman_build -f - <<END
 FROM scratch
 ADD --chown=107:107 ${build_directory}/${new_vm_image_name} /disk/
+ADD --chown=107:107 ${build_directory}/container-root/ /
 END
 }
 
