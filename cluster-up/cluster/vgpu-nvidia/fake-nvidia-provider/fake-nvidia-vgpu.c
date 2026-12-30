@@ -36,11 +36,10 @@
 #include <linux/mm.h>
 
 #include "compat.h"
+#include "fake-nvidia-provider.h"
 
 #define VERSION_STRING  "1.1"
 #define DRIVER_AUTHOR   "KubeVirt Fake vGPU Driver"
-
-#define FAKE_VGPU_NAME          "nvidia"
 
 /* NVIDIA PCI IDs - Tesla T4 */
 #define NVIDIA_VENDOR_ID        0x10de
@@ -78,8 +77,8 @@ static struct mdev_type *fake_vgpu_mdev_types[];
 static int fake_vgpu_reset_mdev_types(void);
 static atomic_t fake_vgpu_active_mdevs = ATOMIC_INIT(0);
 
-static int fake_vgpu_pci_probe(struct pci_dev *pdev,
-				       const struct pci_device_id *id)
+int fake_vgpu_mdev_pci_probe(struct pci_dev *pdev,
+				     const struct pci_device_id *id)
 {
 	int ret;
 
@@ -97,7 +96,7 @@ static int fake_vgpu_pci_probe(struct pci_dev *pdev,
 	return ret;
 }
 
-static void fake_vgpu_pci_remove(struct pci_dev *pdev)
+void fake_vgpu_mdev_pci_remove(struct pci_dev *pdev)
 {
 	if (fake_vgpu_dev.parent_registered) {
 		mdev_unregister_parent(&fake_vgpu_dev.parent);
@@ -107,19 +106,6 @@ static void fake_vgpu_pci_remove(struct pci_dev *pdev)
 	if (atomic_read(&fake_vgpu_active_mdevs) == 0)
 		fake_vgpu_reset_mdev_types();
 }
-
-static const struct pci_device_id fake_vgpu_pci_ids[] = {
-	{ PCI_DEVICE(NVIDIA_VENDOR_ID, NVIDIA_T4_DEVICE_ID) },
-	{ }
-};
-MODULE_DEVICE_TABLE(pci, fake_vgpu_pci_ids);
-
-static struct pci_driver fake_vgpu_pci_driver = {
-	.name = FAKE_VGPU_NAME,
-	.id_table = fake_vgpu_pci_ids,
-	.probe = fake_vgpu_pci_probe,
-	.remove = fake_vgpu_pci_remove,
-};
 
 /* vGPU type definitions matching NVIDIA GRID naming */
 static struct fake_vgpu_type {
@@ -632,7 +618,7 @@ static const struct vfio_device_ops fake_vgpu_dev_ops = {
 static struct mdev_driver fake_vgpu_driver = {
 	.device_api = VFIO_DEVICE_API_PCI_STRING,
 	.driver = {
-		.name = "nvidia",
+		.name = "fake-nvidia-vgpu",
 		.owner = THIS_MODULE,
 		.mod_name = KBUILD_MODNAME,
 	},
@@ -642,7 +628,7 @@ static struct mdev_driver fake_vgpu_driver = {
 	.show_description = fake_vgpu_show_description,
 };
 
-static int __init fake_vgpu_init(void)
+int fake_vgpu_mdev_register(void)
 {
 	int ret, i;
 
@@ -657,26 +643,14 @@ static int __init fake_vgpu_init(void)
 	if (ret)
 		return ret;
 
-	ret = pci_register_driver(&fake_vgpu_pci_driver);
-	if (ret)
-		goto err_mdev_driver;
-
 	pr_info("fake_nvidia_vgpu: ready, providing %d GRID T4-1B and %d GRID T4-2B instances\n",
 		MAX_T4_1B_INSTANCES, MAX_T4_2B_INSTANCES);
 
 	return 0;
-
-err_mdev_driver:
-	mdev_unregister_driver(&fake_vgpu_driver);
-	return ret;
 }
 
-static void __exit fake_vgpu_exit(void)
+void fake_vgpu_mdev_unregister(void)
 {
-	pci_unregister_driver(&fake_vgpu_pci_driver);
 	mdev_unregister_driver(&fake_vgpu_driver);
 	pr_info("fake_nvidia_vgpu: unloaded\n");
 }
-
-module_init(fake_vgpu_init)
-module_exit(fake_vgpu_exit)
