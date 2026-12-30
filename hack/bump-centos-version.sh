@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#
+
 # This file is part of the KubeVirt project
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -16,10 +16,12 @@
 #
 # Copyright The KubeVirt Authors.
 
-CENTOS_VERSION=${PROVISION_CENTOS_VERSION:-9}
+set -eu -o pipefail
 
-(
-    curl --no-progress-meter -L https://cloud.centos.org/centos/${CENTOS_VERSION}-stream/x86_64/images/ |
-        grep -oE "a href=\"(CentOS-Stream-GenericCloud-${CENTOS_VERSION}-[^\"]+)\"" |
-        grep -oE '[0-9]{8}\.[0-9]+' | sort -rV | uniq | head -1
-) >./cluster-provision/centos${CENTOS_VERSION}/version
+CENTOS_VERSION=${PROVISION_CENTOS_VERSION:-10}
+
+curl -sSL --fail-with-body --retry 2 https://cloud.centos.org/centos/"${CENTOS_VERSION}"-stream/x86_64/images/ \
+  | grep -oE 'a href="(CentOS-Stream-GenericCloud-'"${CENTOS_VERSION}"'-[^"]+)"' \
+  | grep -oE '[0-9]{8}\.[0-9]+' \
+  | sort -ruV | head -n 1 \
+  >./cluster-provision/centos/version-cs"${CENTOS_VERSION}"
